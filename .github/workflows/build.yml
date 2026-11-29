@@ -1,0 +1,175 @@
+# Tests and builds Manga Notes on GitHub's servers. It runs only when started by hand: Actions → Build → Run
+# workflow, then pick the branch ("Use workflow from") and whether to make a draft release. Starting it needs write
+# access to the repository. Nothing here runs on your own computer.
+#
+# 1. Checks first, in seconds: the version is the same in extension/package.json, extension/manifests/base.json and
+#    backend/app/server.py; and with "Make a draft release" ticked, that the branch is main (releases are made
+#    from main only) and that the tag <version> (plain, like 0.9.1) doesn't exist yet (forgot the version bump?).
+# 2. Tests: the extension (type check, unit tests) and the backend (unit tests, PyTorch's CPU build, no models).
+#    If one fails, nothing is built.
+# 3. Builds the extension: manga-notes-<version>-firefox and manga-notes-<version>-chrome, kept on the run's page
+#    for 14 days (each download is a zip with manifest.json at the top, ready to load).
+# 4. With "Make a draft release" ticked: a draft release tagged <version> with both zips, for main's latest commit.
+#    The tag is made only when you publish the draft; deleting the draft leaves nothing behind. Versions below
+#    1.0.0, or with a "-" (1.0.0-rc.1), are marked pre-release and titled "(beta)"; edit the draft as you like.
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Make a draft release (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check branch and version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Releases come from main only
+        if: inputs.release && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::\"Make a draft release\" works on main only; this run is on ${GITHUB_REF_NAME}. Merge into main, then run Build on main."
+          exit 1
+      - name: Every version number matches
+        id: version
+        run: |
+          ext="$(node -p "require('./extension/package.json').version")"
+          manifest="$(node -p "require('./extension/manifests/base.json').version")"
+          backend="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' backend/app/server.py)"
+          echo "package.json $ext, manifest $manifest, backend $backend"
+          if [ "$ext" != "$manifest" ] || [ "$ext" != "$backend" ]; then
+            echo "::error::The version numbers differ: package.json $ext, manifests/base.json $manifest, server.py $backend."
+            exit 1
+          fi
+          echo "number=$ext" >> "$GITHUB_OUTPUT"
+      - name: The tag doesn't exist yet
+        if: inputs.release
+        run: |
+          v="${{ steps.version.outputs.number }}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$v" >/dev/null; then
+            echo "::error::$v is already released. Raise the version (package.json, manifests/base.json, server.py) first."
+            exit 1
+          fi
+
+  extension-tests:
+    name: Extension tests
+    needs: check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26.13.0"
+      - name: Install packages (exact versions from package-lock.json)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Type check
+        run: node node_modules/typescript/bin/tsc -p .
+      - name: Tests
+        run: node --test tests/
+
+  backend-tests:
+    name: Backend tests
+    needs: check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PYTHONNOUSERSITE: "1"
+      PYTHONUTF8: "1"
+      MPLBACKEND: Agg
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: backend/requirements.txt
+      - name: Python 3.14 and the virtual environment
+        run: |
+          uv python install 3.14
+          uv venv .venv --python 3.14
+      - name: Install packages (PyTorch's CPU build; these servers have no GPU)
+        run: >-
+          uv pip install --python .venv/bin/python --only-binary :all: --torch-backend cpu
+          torch torchvision -r requirements.txt
+      - name: Tests
+        run: .venv/bin/python -m pytest tests -q
+
+  build:
+    name: Build${{ inputs.release && ' and draft release' || '' }}
+    needs: [check, extension-tests, backend-tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # only used by the draft release step
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26.13.0"
+
+      - name: Build Firefox and Chrome
+        working-directory: extension
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/typescript/bin/tsc -p .
+          node build.mjs
+
+      - name: Keep the builds on the run's page (14 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: manga-notes-${{ needs.check.outputs.version }}-firefox
+          path: extension/dist/firefox/
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manga-notes-${{ needs.check.outputs.version }}-chrome
+          path: extension/dist/chrome/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Make the release zips
+        if: inputs.release
+        run: |
+          v="$VERSION"
+          for b in firefox chrome; do
+            (cd "extension/dist/$b" && zip -r -X -q "$GITHUB_WORKSPACE/manga-notes-$v-$b.zip" .)
+          done
+          unzip -l "manga-notes-$v-firefox.zip"
+          sha256sum manga-notes-*.zip
+
+      - name: Create the draft release
+        if: inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$v" >/dev/null \
+            || gh release list --limit 1000 --json tagName -q '.[].tagName' | grep -qx "$v"; then
+            echo "::error::A release or tag $v already exists. Raise the version, or delete the old draft first."
+            exit 1
+          fi
+          title="Manga Notes $v"
+          pre=()
+          if [[ "$v" == 0.* || "$v" == *-* ]]; then
+            title="$title (beta)"
+            pre=(--prerelease)
+          fi
+          gh release create "$v" "manga-notes-$v-firefox.zip" "manga-notes-$v-chrome.zip" \
+            --draft "${pre[@]}" --target "$GITHUB_SHA" --title "$title" --generate-notes
+          echo "Draft release $v is ready on the Releases page. Write the notes, then press Publish."
