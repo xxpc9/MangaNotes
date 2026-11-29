@@ -56,10 +56,26 @@ def data_dir() -> Path:
     return path
 
 
+def all_models_present(folder: Path) -> Path:
+    """A models folder where every model looks downloaded: a 1-byte stand-in for each file (presence is all the
+    server checks before a job; the fake pipeline loads nothing). Jobs then never stop at models_needed, on any
+    computer, with or without the real models."""
+    from app.models.download import load_manifest
+
+    for name, entry in load_manifest().items():
+        for f in entry["files"]:
+            path = folder / name / f["path"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+    return folder
+
+
 def make_client(data_dir: Path, pipeline=None, models_dir: Path | None = None, offline: bool = False,
                 downloader=None) -> tuple[TestClient, FakePipeline]:
     config = Config()  # the defaults: never the user's own config.toml
-    paths = {"data_dir": data_dir, **({"models_dir": models_dir} if models_dir else {})}
+    # never the real backend/models either: a test that doesn't bring its own folder gets one with every model present
+    models_dir = models_dir or all_models_present(data_dir / "models-present")
+    paths = {"data_dir": data_dir, "models_dir": models_dir}
     config = config.model_copy(update={
         "paths": config.paths.model_copy(update=paths),
     })
