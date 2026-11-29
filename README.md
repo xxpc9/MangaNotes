@@ -88,7 +88,13 @@ On Windows you can also **double-click** the `.bat` files instead of typing the 
 at the end so you can read the result. If you downloaded the project as a zip, Windows may say "Windows protected
 your PC": press **More info → Run anyway**. On Linux and macOS, run the `.sh` files from a terminal as shown.
 
-### 1. Backend
+### 1. Get Manga Notes
+
+From the [Releases](../../releases) page, download the latest **Source code (zip)** and extract it anywhere you like
+(or clone the repository). Download the extension zip for your browser from the same release as well:
+`manga-notes-<version>-firefox.zip` or `manga-notes-<version>-chrome.zip`.
+
+### 2. Backend
 
 Windows:
 
@@ -108,10 +114,20 @@ The setup script downloads [uv](https://github.com/astral-sh/uv) (checksum-verif
 `backend/.python/`, creates `backend/.venv/` and installs the packages, including the right PyTorch build for your
 GPU. If a package has no build for Python 3.14 yet, the script tells you how to use 3.13 instead.
 
-### 2. Extension
+### 3. Extension
 
-The extension isn't in the browser stores yet, so you build it from source. This needs
-[Node.js](https://nodejs.org/) 26 or later, as a portable copy inside the project:
+The extension isn't in the browser stores yet. Install it from the release zip (no Node.js needed), or build it from
+source.
+
+**From the release zip:**
+
+- **Firefox:** open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on…** and pick the Firefox zip
+  as it is. Firefox removes temporary add-ons when it closes, so load it again after a restart.
+- **Chrome:** extract the Chrome zip to a folder you'll keep, open `chrome://extensions`, turn on **Developer mode**,
+  press **Load unpacked** and pick that folder.
+
+**Or build it from source.** This needs [Node.js](https://nodejs.org/) 26 or later, as a portable copy inside the
+project:
 
 - **Windows:** download the Node.js zip for Windows and extract it so that `extension\tools\node\node.exe` exists.
 - **Linux and macOS:** download the Node.js binary tarball and extract it so that `extension/tools/node/bin/node`
