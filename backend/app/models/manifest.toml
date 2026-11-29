@@ -1,0 +1,199 @@
+# Pinned model files.
+#
+# Every file is downloaded from its repo at the pinned commit into backend/models/<name>/.
+# Files with a sha256 here must match it exactly. Files without one (small code/config files with no published
+# hash) are recorded in manifest.lock.json on first download and must match that record from then on.
+# A model is added here when its pipeline stage is implemented; each entry is reviewed before it is committed.
+
+[ctd]
+repo = "dreMaz/mit_models"
+revision = "a80f1d534b6e4b296967bc751107cc42eb17c900"
+license = "GPL-3.0 (repo LICENSE file)"
+files = [
+  { path = "comictextdetector.pt", sha256 = "1f90fa60aeeb1eb82e2ac1167a66bf139a8a61b8780acd351ead55268540cccb", size = "79.9 MB" },
+]
+
+[ctbd]
+repo = "ogkalu/comic-text-and-bubble-detector"
+revision = "16e8a622f91fabc6b5b65c96d32d1183f8843546"
+license = "Apache-2.0"
+# transformers format (FP32). The repo's detector.onnx (sha256 065744e9...) is not used; int8 ONNX files are lossy.
+files = [
+  { path = "model.safetensors", sha256 = "037930a861e67870eb345be01b28cc70d7e2b7956528e48ee0ebdb0c093df80d", size = "172 MB" },
+  { path = "config.json" },
+  { path = "preprocessor_config.json" },
+]
+
+[magi]
+repo = "ragavsachdeva/magiv2"
+revision = "fbc890fec52977142e8ee00bfe26e9458b65517c"
+license = "Personal, research, non-commercial and not-for-profit use (model card)"
+# Loads with trust_remote_code: the four .py files run on load and are reviewed before first use.
+# Pickle format (no safetensors published); the Hub scan lists only tensor/OrderedDict types and
+# transformers loads it with weights_only=True.
+files = [
+  { path = "pytorch_model.bin", sha256 = "56392403204d3a4cca38694a3a260a6929d741869d802d6b14de35b4eab4c4b8", size = "2.06 GB" },
+  { path = "config.json" },
+  { path = "configuration_magiv2.py" },
+  { path = "modelling_magiv2.py" },
+  { path = "processing_magiv2.py" },
+  { path = "utils.py" },
+]
+
+[nar_small]
+repo = "muscgab/manga-ocr-nar-small"
+revision = "81ff4f3313263d1da349946a9dd20d14e0fb0e66"
+license = "Code Apache-2.0; weights CC BY-NC-SA 4.0 (LICENSE_MODEL)"
+# Custom package (no transformers, no trust_remote_code). Every file is pinned to the repo's own SHA256SUMS.
+files = [
+  { path = "model.safetensors", sha256 = "16e46e2c1adf6743acea068f386fca62dd7f5f8a0bdb2ebfbcd7f49dde5c9e4a", size = "217 MB" },
+  { path = "config.json", sha256 = "54fd29bce9c1b7d19942dc6f0100596a8d20bb7a056d07b003860e33bdffbb85" },
+  { path = "nar_vocabulary_6817.json", sha256 = "9f1059427b54216c869dbf1244157f86bef74b1a0061c46a6001402c6f0c1dbf" },
+  { path = "manga_ocr_nar_small/__init__.py", sha256 = "1722e61d47d8bbba1bb647f6824f814465bab661b865c4b9eff0fbdb64475872" },
+  { path = "manga_ocr_nar_small/vocab.py", sha256 = "3f9be9ccdd6bd29836140875e6e5d49bcb0df6482ff4e326b75e48d61c27a669" },
+  { path = "manga_ocr_nar_small/model.py", sha256 = "3f6e9bbbc8081f74b965957ea58e5a0a04c881c01be835880db8bcd2fd88a3cb" },
+  { path = "manga_ocr_nar_small/preprocess.py", sha256 = "9241c63b7fb58244671e4e02e4d8ae4589a963e843477fa0ad503f0f0167f7cd" },
+  { path = "manga_ocr_nar_small/gpu_preprocess.py", sha256 = "bba5d0be5ba897f9e81874385a1565f6de25857411cd718ace1a1fa70b13bd08" },
+  { path = "manga_ocr_nar_small/backends/__init__.py", sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+  { path = "manga_ocr_nar_small/backends/cuda.py", sha256 = "9444ec966fc20379ab629d84cbf8dde818f88b45c6cd4425652612bcb60e7b8e" },
+  { path = "manga_ocr_nar_small/backends/onnx.py", sha256 = "7d40d263d3d0d8e9651f82891834f6c57af917a5603f6bee1ed42532628ff007" },
+  { path = "LICENSE", sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30" },
+  { path = "LICENSE_MODEL", sha256 = "e66c269d4819aaab34b49ef5220c4ddab6756f21bb5180761a4eb8561f2b7bbd" },
+  { path = "NOTICE.md", sha256 = "2ac6cbd920832dd5c7038866a3e36c4bb9174d074c2a492ba0e5165948cd173f" },
+]
+
+[hayai]
+repo = "JustANormalTinkerer/hayai-ocr-v2.5-nova"
+revision = "2803d0dc005fa4396ab1e7c5a472d2c450a247f7"
+license = "Apache-2.0"
+requires = ["siglip2"]
+# Loads with trust_remote_code: the two .py files run on load and are reviewed before first use.
+# Its config has no vision_config, so the code would fetch the SigLIP2 config from the Hub on every load;
+# the adapter fills it in from models/siglip2/ instead.
+files = [
+  { path = "model.safetensors", sha256 = "ac63cd177c5b68bd91e18dd4408e0400461c7cf19f484b0da1643e232d1ffc3a", size = "628 MB" },
+  { path = "config.json" },
+  { path = "configuration_hayai.py" },
+  { path = "modeling_hayai.py" },
+  { path = "tokenizer.json" },
+  { path = "tokenizer_config.json" },
+]
+
+[siglip2]
+repo = "google/siglip2-base-patch16-naflex"
+revision = "b53b807d3a2d5e2b3911292f2d69e5341cdc064c"
+license = "Apache-2.0"
+# Only the two small config files Hayai needs (vision config, image preprocessing); not the 1.5 GB SigLIP2 weights.
+files = [
+  { path = "config.json" },
+  { path = "preprocessor_config.json" },
+]
+
+[paddleocr_vl_manga]
+repo = "jzhang533/PaddleOCR-VL-For-Manga"
+revision = "1e8aa5f1dd90cc86fe9137c9c0b26ebde613cfe8"
+license = "Apache-2.0"
+# Fine-tune of PaddleOCR-VL on Manga109-s crops. Loads with trust_remote_code: the four .py files run on load
+# and are reviewed before first use.
+files = [
+  { path = "model.safetensors", sha256 = "71fcee0e3618582d4c8acc705242aa79b471b6134e7023bf3820642ba638b602", size = "1.92 GB" },
+  { path = "tokenizer.json", sha256 = "f90f04fd8e5eb6dfa380f37d10c87392de8438dccb6768a2486b5a96ee76dba6" },
+  { path = "tokenizer.model", sha256 = "34ef7db83df785924fb83d7b887b6e822a031c56e15cff40aaf9b982988180df" },
+  { path = "added_tokens.json" },
+  { path = "chat_template.jinja" },
+  { path = "config.json" },
+  { path = "configuration_paddleocr_vl.py" },
+  { path = "generation_config.json" },
+  { path = "image_processing.py" },
+  { path = "modeling_paddleocr_vl.py" },
+  { path = "preprocessor_config.json" },
+  { path = "processing_paddleocr_vl.py" },
+  { path = "processor_config.json" },
+  { path = "special_tokens_map.json" },
+  { path = "tokenizer_config.json" },
+]
+
+[paddleocr_vl]
+repo = "PaddlePaddle/PaddleOCR-VL-1.6"
+revision = "c5630abae1d940eafe0697512a0325494b02ab42"
+license = "Apache-2.0 (LICENSE)"
+# General document parser (newer base, not manga-tuned). Same architecture as the manga fine-tune.
+# Loads with trust_remote_code: the four .py files run on load and are reviewed before first use.
+files = [
+  { path = "model.safetensors", sha256 = "85a479d506a11e724e7285d395c551be69f41dbc16b6342d3cacfb189aed71db", size = "1.92 GB" },
+  { path = "tokenizer.json", sha256 = "c8a215a59183d0d0781adc33bacd3ce6162716f7fd568fb30234a74d69803a7d" },
+  { path = "tokenizer.model", sha256 = "34ef7db83df785924fb83d7b887b6e822a031c56e15cff40aaf9b982988180df" },
+  { path = "added_tokens.json" },
+  { path = "chat_template.jinja" },
+  { path = "config.json" },
+  { path = "configuration_paddleocr_vl.py" },
+  { path = "generation_config.json" },
+  { path = "image_processing_paddleocr_vl.py" },
+  { path = "modeling_paddleocr_vl.py" },
+  { path = "preprocessor_config.json" },
+  { path = "processing_paddleocr_vl.py" },
+  { path = "processor_config.json" },
+  { path = "special_tokens_map.json" },
+  { path = "tokenizer_config.json" },
+  { path = "LICENSE" },
+]
+
+[qwen3_vl_2b]
+repo = "Qwen/Qwen3-VL-2B-Instruct"
+revision = "89644892e4d85e24eaac8bacfd4f463576704203"
+license = "Apache-2.0 (model card)"
+# General vision-language model (Alibaba); its card claims OCR in 32 languages. transformers' own
+# Qwen3VLForConditionalGeneration (built into 4.57): no code in the repo, no trust_remote_code.
+files = [
+  { path = "model.safetensors", sha256 = "7de1838c87a5349b016c26a1c3f7d2bc400a3d485f95ef39a7059ffd734977a0", size = "4.26 GB" },
+  { path = "chat_template.json" },
+  { path = "config.json" },
+  { path = "generation_config.json" },
+  { path = "merges.txt" },
+  { path = "preprocessor_config.json" },
+  { path = "tokenizer.json" },
+  { path = "tokenizer_config.json" },
+  { path = "video_preprocessor_config.json" },
+  { path = "vocab.json" },
+]
+
+[mineru_pro]
+repo = "opendatalab/MinerU2.5-Pro-2605-1.2B"
+revision = "08aaea840498d49ce16247b6263196cf02814885"
+license = "Apache-2.0 (model card)"
+# Document OCR model (OpenDataLab): reads one cropped region with the "Text Recognition:" prompt (its paper,
+# arXiv 2604.04771). transformers' own Qwen2VLForConditionalGeneration: no code in the repo, no trust_remote_code.
+files = [
+  { path = "model.safetensors", sha256 = "abf8681ca63b8dec7b67de257af47b821f179442f72998d0696ae2ed9232a5f0", size = "2.31 GB" },
+  { path = "tokenizer.json", sha256 = "dceac5fc54a795ee7570d17902b47bd05412dc2afa62bdf325c3f97fcb5b87fe" },
+  { path = "added_tokens.json" },
+  { path = "chat_template.jinja" },
+  { path = "config.json" },
+  { path = "generation_config.json" },
+  { path = "merges.txt" },
+  { path = "preprocessor_config.json" },
+  { path = "special_tokens_map.json" },
+  { path = "tokenizer_config.json" },
+  { path = "vocab.json" },
+]
+
+[ppocr_det]
+repo = "PaddlePaddle/PP-OCRv6_medium_det_onnx"
+revision = "61323801669c338b7891481ec7bac61ce31b576a"
+license = "Apache-2.0"
+# Text-line detector (DB) used inside block crops by the ppocr OCR adapter. ONNX graph: no code runs on load.
+files = [
+  { path = "inference.onnx", sha256 = "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1", size = "62 MB" },
+  { path = "inference.yml" },
+]
+
+[ppocr]
+repo = "PaddlePaddle/PP-OCRv6_medium_rec_onnx"
+revision = "50c7eacafc52fa7bcf4194e8cd08e46f8558504b"
+license = "Apache-2.0"
+requires = ["ppocr_det"]
+# Text-line recognizer (CTC); its character list is in inference.yml. ONNX graph: no code runs on load.
+files = [
+  { path = "inference.onnx", sha256 = "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba", size = "77 MB" },
+  { path = "inference.yml" },
+]

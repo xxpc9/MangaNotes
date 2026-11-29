@@ -1,0 +1,68 @@
+// Canvas pages, background side: screen captures of a canvas the page won't let us read (a "tainted" canvas).
+// The capture is decoded, measured and cropped in memory and dropped; only the page's PNG goes on, as the job's
+// upload. Firefox captures the canvas's area by its page position, at the canvas's own detail, even the part outside
+// the window; Chrome captures what's on screen, so the canvas must be fully visible.
+import browser from "webextension-polyfill";
+import { analyzePage, pagePng, toBase64 } from "../shared/canvas-pixels";
+import type { MessageMap } from "../shared/messages";
+
+type Request = MessageMap["canvas/picture"]["payload"];
+type Reply = MessageMap["canvas/picture"]["reply"];
+
+const MIN_GAP_MS = 600; // Chrome allows 2 captures a second; checks after input stay well under that
+let last = 0;
+let queue: Promise<unknown> = Promise.resolve();
+
+/** One capture at a time, spaced out. */
+function spaced<T>(run: () => Promise<T>): Promise<T> {
+  const next = queue.then(async () => {
+    const wait = last + MIN_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      return await run();
+    } finally {
+      last = Date.now();
+    }
+  });
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+async function bitmapOf(dataUrl: string): Promise<ImageBitmap> {
+  return createImageBitmap(await (await fetch(dataUrl)).blob());
+}
+
+/** The canvas's area as a bitmap, and where in it the canvas is. */
+async function capture(p: Request, tabId: number): Promise<{ shot: ImageBitmap; sx: number; sy: number; sw: number; sh: number }> {
+  if (__BROWSER__ === "firefox") {
+    // the full page detail for an upload (the canvas's own pixels per CSS pixel, at most 4); a small copy for checks
+    const scale = p.full ? Math.min(4, Math.max(p.dpr, p.ratio)) : Math.min(p.dpr, 640 / Math.max(p.page.w, p.page.h));
+    const tabs = browser.tabs as unknown as { captureTab(id: number, o: object): Promise<string> };
+    const shot = await bitmapOf(await tabs.captureTab(tabId, {
+      format: "png", rect: { x: p.page.x, y: p.page.y, width: p.page.w, height: p.page.h }, scale,
+    }));
+    return { shot, sx: 0, sy: 0, sw: shot.width, sh: shot.height };
+  }
+  const tab = await browser.tabs.get(tabId);
+  const shot = await bitmapOf(await browser.tabs.captureVisibleTab(tab.windowId!, { format: "png" }));
+  const k = shot.width / p.windowWidth; // device pixels per CSS pixel (the capture includes the scrollbar)
+  return { shot, sx: p.view.x * k, sy: p.view.y * k, sw: p.view.w * k, sh: p.view.h * k };
+}
+
+export async function canvasPicture(p: Request, tabId: number): Promise<Reply> {
+  try {
+    return await spaced(async () => {
+      const { shot, sx, sy, sw, sh } = await capture(p, tabId);
+      try {
+        const info = analyzePage(shot, sx, sy, sw, sh);
+        if (!p.full) return { ok: true, box: info.box, hash: info.hash };
+        const png = await pagePng(shot, sx, sy, sw, sh, info.box, p.natural);
+        return { ok: true, box: info.box, hash: info.hash, png: await toBase64(png.blob) };
+      } finally {
+        shot.close();
+      }
+    });
+  } catch (e) {
+    return { ok: false, message: `Couldn't capture the canvas (${(e as Error).message}).` };
+  }
+}

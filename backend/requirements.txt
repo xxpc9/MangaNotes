@@ -1,0 +1,43 @@
+# PyTorch (torch, torchvision) is installed by setup.bat / setup.sh with --torch-backend auto (the CUDA or ROCm build
+# when such a GPU is present; on a Mac the standard build, which uses Apple silicon's GPU through MPS).
+# Packages are added stage by stage: this list covers text detection (ctd). OCR, Magi and translation add theirs later.
+
+# Images and geometry
+numpy
+Pillow
+opencv-python-headless
+shapely
+pyclipper
+
+# Models
+huggingface_hub
+transformers==4.57.6
+safetensors
+
+# Magi (magiv2: its downloaded code imports these on load; timm builds its ResNet-50 backbone)
+timm
+matplotlib
+einops
+scipy
+pulp
+
+# PP-OCRv6 (ONNX). Pinned: its CUDA major (13) must match torch's (cu132); it also runs on CPU. The GPU build exists
+# for x86-64 Windows and Linux only; Macs and ARM machines get the CPU build of the same version (PP-OCRv6 is fast there).
+onnxruntime-gpu==1.31.1; sys_platform != "darwin" and (platform_machine == "x86_64" or platform_machine == "AMD64")
+onnxruntime==1.31.1; sys_platform == "darwin" or (platform_machine != "x86_64" and platform_machine != "AMD64")
+pyyaml
+
+# Backend server: web framework, ASGI server + its WebSocket support, multipart uploads
+fastapi
+uvicorn
+websockets
+python-multipart
+
+# Config, HTTP, vendored-code support
+pydantic
+requests
+packaging
+
+# Tests (httpx: FastAPI's test client calls the app in-process)
+pytest
+httpx

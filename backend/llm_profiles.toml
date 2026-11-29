@@ -1,0 +1,67 @@
+# LLM profiles: sampling values per model family.
+#
+# Data only: the code never names a model. A preset picks a profile by key (llm_profile). With llm_profile_auto
+# = true (off by default) the backend instead picks the first profile whose `match` patterns (case-insensitive
+# regular expressions) are found in the model id, else the preset's own choice.
+#
+# Each profile has values for thinking off ("nothink") and on ("think"). Most engines can't switch thinking per
+# request, so it stays an engine setting; requests start with the nothink values and switch to the think values
+# once a reply from that model contains reasoning.
+#
+# A preset's own fields (temperature, top_p, extra_request_fields; settings → Presets) override these. extra_request_fields
+# are sent unchanged; engines ignore fields they don't know (LM Studio's /v1 endpoint doesn't list min_p).
+# repeat_penalty is 1.0 (off) everywhere: a penalty punishes repeated JSON keys, names and lines like ははは.
+
+[generic]
+name = "Generic"
+notes = "Safe defaults for a model with no profile of its own."
+match = []
+
+[generic.nothink]
+temperature = 0.3
+top_p = 0.95
+extra_request_fields = { repeat_penalty = 1.0 }
+
+[generic.think]
+temperature = 0.7
+top_p = 0.95
+extra_request_fields = { repeat_penalty = 1.0 }
+
+
+[gemma4]
+name = "Gemma 4"
+notes = """Google gemma-4 and its finetunes. Google recommends temperature 1.0, top_p 0.95, top_k 64 for every use. \
+Tested 2026-10-28 (a Gemma 4 26B-A4B finetune in LM Studio): thinking off at 0.5 translated as well as thinking on, at \
+2-7 s per page instead of 14-16 s; with thinking on, 0.5 made its reasoning loop, so thinking uses 1.0. \
+Thinking is the engine's setting (LM Studio: Enable Thinking, Reasoning Budget)."""
+match = ['gemma[-_ ]?4', '(^|[^a-z0-9])g4[-_]']
+
+[gemma4.nothink]
+temperature = 0.5
+top_p = 0.95
+extra_request_fields = { top_k = 64, min_p = 0.05, repeat_penalty = 1.0 }
+
+[gemma4.think]
+temperature = 1.0
+top_p = 0.95
+extra_request_fields = { top_k = 64, min_p = 0.05, repeat_penalty = 1.0 }
+
+
+[qwen3_6]
+name = "Qwen 3.6"
+notes = """Qwen3.6 (27B, 35B-A3B) and its finetunes. Not yet tested here. Values from the Qwen3.6 model cards, \
+except presence_penalty: the cards suggest 1.5 without thinking but warn high values can cause language mixing, \
+which a translator can't afford, so it is 0 here; raise it only if lines repeat. Qwen3.6 thinks by default; the \
+nothink values ask the engine to turn it off (chat_template_kwargs, honoured by llama.cpp and vLLM; in LM Studio \
+turn thinking off in the model settings). The /no_think prompt switch no longer works."""
+match = ['qwen[-_ ]?3[._]6']
+
+[qwen3_6.nothink]
+temperature = 0.7
+top_p = 0.8
+extra_request_fields = { top_k = 20, min_p = 0.0, presence_penalty = 0.0, repeat_penalty = 1.0, chat_template_kwargs = { enable_thinking = false } }
+
+[qwen3_6.think]
+temperature = 1.0
+top_p = 0.95
+extra_request_fields = { top_k = 20, min_p = 0.0, presence_penalty = 0.0, repeat_penalty = 1.0 }

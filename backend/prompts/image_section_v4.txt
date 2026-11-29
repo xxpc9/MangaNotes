@@ -1,0 +1,1 @@
+You also receive an image of the full page. Find each block in it by its position. Use it to identify speakers from faces and bubble tails, judge tone and emotion, tell dialogue from sound effects, and work out masked words. Only change OCR characters when the image clearly shows something different.

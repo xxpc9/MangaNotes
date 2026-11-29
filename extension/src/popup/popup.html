@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Manga Notes</title>
+  <script src="theme-boot.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    /* The popup is at most ~600 px tall; past that a vertical scroll bar appears. Reserving its room keeps the
+       content from overflowing sideways. The width is 360 px unless Settings → Display → Toolbar popup width sets
+       another (--mn-popup-width, set by theme-boot.js before the first paint and by popup.ts). */
+    html { overflow-x: hidden; scrollbar-gutter: stable; }
+    body { width: var(--mn-popup-width, 360px); font-size: 13px; overflow-x: hidden; --warn: #c98a00; }
+    #jobs { max-height: 236px; overflow-y: auto; overflow-x: hidden; }
+    .hint-line { margin: 4px 0 0 14px; color: var(--muted); font-size: 12px; }
+    .models-needed { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--warn); border-radius: 6px; }
+    .models-needed .title { margin: 0; font-weight: 600; }
+    .models-needed .hint-line { margin: 2px 0 6px; }
+    .models-needed button { padding: 4px 12px; }
+    a, .link { color: var(--accent); cursor: pointer; text-decoration: none; }
+    .hd { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    .hd strong { font-size: 14px; }
+    .spacer { flex: 1; }
+    .sec { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    .sec:last-child { border-bottom: 0; }
+    .label { margin: 0 0 6px; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+    .label small { font-weight: 400; text-transform: none; letter-spacing: 0; margin-left: 6px; }
+    .icon-btn { padding: 2px 7px; min-width: 26px; line-height: 1.4; font-size: 12px; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; flex: none; }
+    .status-line { display: flex; align-items: center; overflow-wrap: anywhere; }
+    .problem .title { font-weight: 600; display: flex; align-items: center; }
+    .problem ol { margin: 6px 0 8px; padding-left: 20px; }
+    .problem li { margin: 2px 0; }
+    .note { margin: 0; color: var(--muted); }
+    /* switch */
+    .switch { position: relative; width: 32px; height: 18px; flex: none; cursor: pointer; }
+    .switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+    .switch i { position: absolute; inset: 0; border-radius: 9px; background: var(--line); transition: background .15s; pointer-events: none; }
+    .switch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+    .switch input:checked + i { background: var(--accent); }
+    .switch input:checked + i::after { transform: translateX(14px); }
+    .switch input:disabled + i { opacity: .5; }
+    /* jobs */
+    .job { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+    .job.mine { cursor: pointer; }
+    .job.mine:hover .meta .name { text-decoration: underline; }
+    .thumb { width: 36px; height: 36px; border-radius: 4px; background: var(--field); border: 1px solid var(--line); flex: none; object-fit: cover; object-position: top; }
+    .meta { flex: 1; min-width: 0; }
+    .meta .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta .sub.bad { color: var(--bad); }
+    .meta .sub.ok { color: var(--ok); }
+    .bar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 3px; overflow: hidden; }
+    .bar span { display: block; height: 100%; width: 30%; background: var(--accent); animation: slide 1.4s ease-in-out infinite; }
+    @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+    /* settings rows */
+    .grid2 { display: grid; grid-template-columns: max-content 1fr; gap: 6px 10px; align-items: center; }
+    .k { color: var(--fg); }
+    .k small { display: block; color: var(--muted); font-size: 11px; }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; justify-self: start; }
+    .seg button { border: 0; border-radius: 0; padding: 3px 10px; background: transparent; font-size: 12px; }
+    .seg button + button { border-left: 1px solid var(--line); }
+    .seg button.on { background: var(--accent); color: #fff; }
+    .range { display: flex; align-items: center; gap: 8px; }
+    .range input { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); }
+    .range output { width: 3.2em; text-align: right; color: var(--muted); font-size: 12px; }
+    select { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--fg); font: inherit; }
+    .off-body { padding: 18px 14px; color: var(--muted); }
+    .off-body strong { display: block; color: var(--fg); margin-bottom: 4px; }
+    .collapsed { color: var(--muted); font-size: 12px; cursor: pointer; }
+    .error { color: var(--bad); font-size: 12px; margin-top: 4px; }
+    #readers { margin-top: 8px; }
+    #readers summary { cursor: pointer; user-select: none; }
+    #readers summary small { font-size: 11px; }
+    #readers .grid2 { margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="hd">
+    <strong id="name">Manga Notes</strong>
+    <label class="switch" title="Turn Manga Notes on or off in this browser"><input id="enabled" type="checkbox"><i></i></label>
+    <span class="spacer"></span>
+    <button id="canvas" class="icon-btn" title="Translate the canvas manga page on this tab" hidden>▣ Canvas</button>
+    <!-- diagnostics (settings → Advanced) -->
+    <button id="canvas-test" class="icon-btn" title="Canvas test (diagnostics): a report on this page's canvases and images, for sites that misbehave" hidden>Canvas test</button>
+    <button id="snip" class="icon-btn" title="Snip and translate a region of this page" hidden>✂ Snip</button>
+    <button id="pause" class="icon-btn" title="Pause the queue" hidden>❚❚</button>
+  </div>
+
+  <div id="off" class="off-body" hidden>
+    <strong>Manga Notes is off</strong>
+    Pages are untouched in this browser. Jobs already queued still finish on the backend.
+  </div>
+
+  <div id="on">
+    <div id="status" class="sec"></div>
+    <div id="restricted" class="sec" hidden><p class="note"></p></div>
+
+    <div class="sec">
+      <p class="label">Activity <small id="activity-count"></small></p>
+      <div id="jobs"></div>
+      <p id="no-jobs" class="note">No jobs yet. Right-click an image → Manga Notes → Translate now.</p>
+    </div>
+
+    <div id="collapsed" class="sec collapsed" hidden>Display · Next jobs ▾</div>
+
+    <div id="display" class="sec">
+      <p class="label">Display <small>applies now</small></p>
+      <div class="grid2">
+        <span class="k">Notes</span>
+        <span class="seg" id="notes-mode"><button data-v="hover">Hover</button><button data-v="always">Always</button><button data-v="off">Off</button></span>
+        <span class="k">Note size</span>
+        <span class="seg" id="note-size"><button data-v="S">S</button><button data-v="M">M</button><button data-v="L">L</button><button data-v="XL">XL</button><button data-v="XXL">XXL</button></span>
+        <span class="k">Note position</span>
+        <span class="seg" id="note-position" title="Which side of its text box a note opens on; with no room there it tries the others. Auto: toward the image's nearer edge."><button data-v="auto">Auto</button><button data-v="right">Right</button><button data-v="left">Left</button><button data-v="below">Below</button><button data-v="above">Above</button></span>
+        <span class="k">Note opacity</span>
+        <span class="range" title="How solid the note's background is; the text stays solid. Full again while the pointer is on the note."><input id="note-opacity" type="range" min="10" max="100" step="5"><output id="note-opacity-value"></output></span>
+        <span class="k">Theme</span>
+        <span class="seg" id="theme"><button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+      </div>
+      <div class="toggle-row"><span class="k">Show original text</span><label class="switch"><input id="show-original" type="checkbox"><i></i></label></div>
+      <div class="toggle-row">
+        <span class="k">Auto-show saved notes here<small id="site-hint"></small></span>
+        <select id="site-auto" style="width:auto">
+          <option value="follow">Follow global</option>
+          <option value="on">On</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
+      <div class="toggle-row">
+        <span class="k">Hover button here<small>one-click Translate on images · off by default</small></span>
+        <select id="site-hover" style="width:auto">
+          <option value="follow">Follow global</option>
+          <option value="on">On</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="next" class="sec">
+      <p class="label">Next jobs <small>queued jobs keep their settings</small></p>
+      <p id="site-choices" class="hint-line" style="margin:0 0 6px" hidden></p>
+      <div class="grid2">
+        <span class="k">From</span><select id="source"></select>
+        <span class="k">Into</span><select id="target"></select>
+        <span class="k">Preset</span><select id="preset"></select>
+        <span class="k">Model</span><select id="model"></select>
+      </div>
+      <details id="readers">
+        <summary><span class="k">Detector &amp; OCR</span> <small id="readers-summary" class="muted"></small></summary>
+        <div class="grid2">
+          <span class="k">Detector</span><select id="detector"></select>
+          <span class="k">OCR A</span><select id="ocr-a"></select>
+          <span class="k">OCR B</span><select id="ocr-b"></select>
+          <span class="k">OCR C</span><select id="ocr-c"></select>
+          <span class="k">C reads</span><select id="ocr-c-mode"></select>
+        </div>
+        <p class="hint-line" style="margin-left:0">A and B read every note; the LLM compares them. C breaks ties where they disagree, or reads every note.</p>
+      </details>
+      <p id="choices-error" class="error" hidden></p>
+    </div>
+  </div>
+
+  <div class="sec"><a href="#" id="settings">All settings →</a></div>
+  <script src="popup.js"></script>
+</body>
+</html>

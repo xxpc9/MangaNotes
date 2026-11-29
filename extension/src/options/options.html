@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manga Notes settings</title>
+  <script src="theme-boot.js"></script>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    main { max-width: 640px; margin: 0 auto; padding: 0 16px 48px; }
+    /* the title bar stays at the top while scrolling, so Refresh is always in reach */
+    .page-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 0 12px; margin-bottom: 4px; background: var(--bg); border-bottom: 1px solid var(--line); }
+    .page-head h1 { margin: 0; }
+    [id] { scroll-margin-top: 80px; } /* jumping to a section (#models) lands below the title bar */
+    #result { margin-top: 14px; }
+    select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--fg); font: inherit; }
+    .field { display: grid; grid-template-columns: 180px 1fr; gap: 10px 14px; align-items: center; margin-top: 10px; }
+    .field label { margin: 0; }
+    .range { display: flex; align-items: center; gap: 10px; max-width: 320px; }
+    .range input { flex: 1; margin: 0; accent-color: var(--accent); }
+    .range output { width: 3.2em; text-align: right; color: var(--muted); }
+    .llm-shortcuts { flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .llm-shortcuts button { padding: 3px 10px; }
+    .warn-box { border: 1px solid #c98a00; border-radius: 6px; padding: 8px 10px; margin: 10px 0; }
+    details.advanced { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 12px; }
+    details.advanced > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+    button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+    dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); max-width: 460px; padding: 20px; }
+    dialog::backdrop { background: rgba(0, 0, 0, .45); }
+    dialog h2 { margin-top: 0; }
+    dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+    table.models { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    table.models td, table.models th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+    table.models th { font-size: 12px; color: var(--muted); font-weight: 600; }
+    table.models small { display: block; color: var(--muted); font-size: 11px; }
+    table.models button { padding: 3px 10px; }
+    table.models .bad { font-size: 12px; }
+    table.models td.site { word-break: break-all; }
+    .lang-row { grid-template-columns: 220px 1fr; margin-top: 6px; }
+    .lang-row textarea { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--fg); font: inherit; resize: vertical; }
+    .editor fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0 0; padding: 4px 12px 12px; }
+    .editor legend { font-weight: 600; padding: 0 4px; }
+    .editor .field label small { display: block; font-weight: 400; margin: 0; }
+    .editor .field input[type="number"], .editor textarea, .editor select { width: 100%; }
+    .editor textarea { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--fg); font: inherit; }
+    .editor input[type="number"] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--fg); font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <h1>Manga Notes settings</h1>
+      <button id="refresh" title="Load everything from the backend again">Refresh</button>
+    </header>
+
+    <section id="permissions" hidden>
+      <h2 class="bad">Site access needed</h2>
+      <p>The extension needs access to all sites (to read images and show notes) and to the backend on this computer.</p>
+      <button id="grant" class="primary">Allow access</button>
+    </section>
+
+    <h2>Backend</h2>
+    <label for="url">Address</label>
+    <input id="url" type="text" spellcheck="false" autocomplete="off">
+    <p class="hint">Default: http://127.0.0.1:47800. Another port is for advanced setups: it's set in a
+      backend/config.toml you write yourself.</p>
+
+    <label for="token">Token</label>
+    <div class="row">
+      <input id="token" type="password" spellcheck="false" autocomplete="off">
+      <button id="show" type="button">Show</button>
+    </div>
+    <p class="hint">Open backend/data/token.txt and paste its contents here. The backend creates it the first time it starts.</p>
+
+    <p class="row" style="margin-top:16px">
+      <button id="save" class="primary">Save and test</button>
+      <span id="saved" class="muted"></span>
+    </p>
+
+    <div id="result"></div>
+
+    <h2>LLM server</h2>
+    <p class="hint">The AI that translates: any server that speaks the OpenAI-compatible API. By default it runs on this
+      computer and nothing leaves it.</p>
+    <label for="llm-url">Address</label>
+    <input id="llm-url" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:1234/v1">
+    <p class="row llm-shortcuts">
+      <span class="muted">Fill in:</span>
+      <button type="button" data-url="http://127.0.0.1:1234/v1">LM Studio</button>
+      <button type="button" data-url="http://127.0.0.1:11434/v1">Ollama</button>
+      <button type="button" data-url="http://127.0.0.1:5001/v1">koboldcpp</button>
+      <button type="button" data-url="http://127.0.0.1:8080/v1">llama.cpp</button>
+    </p>
+    <p id="llm-remote" class="warn-box" hidden><strong>Not on this computer.</strong> Page text (and the page image,
+      for presets that send it) will be sent to this address. Use only a service you trust; it applies its own rules
+      to what it translates.</p>
+    <label for="llm-key">API key <span class="muted">(optional: only for servers that ask for one)</span></label>
+    <div class="row">
+      <input id="llm-key" type="password" spellcheck="false" autocomplete="off">
+      <button id="llm-key-remove" type="button">Remove key</button>
+    </div>
+    <p id="llm-key-hint" class="hint"></p>
+    <p class="row" style="margin-top:16px">
+      <button id="llm-save" class="primary">Save and test</button>
+      <button id="llm-reset" type="button">Use the default</button>
+      <span id="llm-saved" class="muted"></span>
+    </p>
+    <div id="llm-result"></div>
+
+    <h2>Display</h2>
+    <p class="hint">The same settings as the toolbar popup's Display section; they apply to open pages at once.</p>
+    <div class="field">
+      <label for="notes-mode">Notes</label>
+      <select id="notes-mode">
+        <option value="hover">Hover: outlines while the pointer is over the image</option>
+        <option value="always">Always: outlines stay visible</option>
+        <option value="off">Off: notes hidden</option>
+      </select>
+      <label for="note-size">Note size</label>
+      <select id="note-size">
+        <option value="S">S</option>
+        <option value="M">M (default)</option>
+        <option value="L">L</option>
+        <option value="XL">XL</option>
+        <option value="XXL">XXL</option>
+      </select>
+      <label for="note-position">Note position</label>
+      <select id="note-position">
+        <option value="auto">Auto (default): toward the image's nearer edge</option>
+        <option value="right">Right of the text</option>
+        <option value="left">Left of the text</option>
+        <option value="below">Below the text</option>
+        <option value="above">Above the text</option>
+      </select>
+      <label for="note-opacity">Note opacity (background only)</label>
+      <span class="range" title="How solid the note's background is; the text stays solid. Full again while the pointer is on the note."><input id="note-opacity" type="range" min="10" max="100" step="5"><output id="note-opacity-value"></output></span>
+      <label for="popup-width">Toolbar popup width</label>
+      <select id="popup-width">
+        <option value="compact">Compact: 360 px (default)</option>
+        <option value="wide">Wide: 480 px</option>
+        <option value="large">Large: 640 px</option>
+      </select>
+      <label for="theme">Theme</label>
+      <select id="theme">
+        <option value="system">System (follows your computer)</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+      <label for="min-all">"Translate all" and the hover button skip images smaller than</label>
+      <select id="min-all">
+        <option value="200">200 × 200 px</option>
+        <option value="300">300 × 300 px (default)</option>
+        <option value="400">400 × 400 px</option>
+        <option value="600">600 × 600 px</option>
+      </select>
+      <label for="hover-button">Hover button</label>
+      <select id="hover-button">
+        <option value="off">Off (default): translate from the right-click menu</option>
+        <option value="on">On: a Translate chip on images under the pointer</option>
+      </select>
+      <label for="auto-show">Auto-show saved notes</label>
+      <select id="auto-show">
+        <option value="on">On, on every site (unless a site is set to Off in the popup)</option>
+        <option value="off">Off (unless a site is set to On in the popup)</option>
+      </select>
+      <label for="canvas-pages">Canvas pages</label>
+      <select id="canvas-pages">
+        <option value="on">On (default): readers that draw pages on a canvas can be translated too</option>
+        <option value="off">Off: canvases are left alone</option>
+      </select>
+    </div>
+    <p class="hint">Some readers draw pages on a canvas instead of an image, and many block right-clicks. Use the
+      popup's ▣ Canvas button or the hover button there. Manga Notes reads the canvas in memory, or captures it from
+      the screen when the site doesn't allow reading (in Chrome the whole page must then be on screen). Saved notes come
+      back when you flip back to a page. Canvases are only looked at by themselves on sites where you've translated
+      one.</p>
+
+    <h2 id="shortcuts">Keyboard shortcuts</h2>
+    <p class="hint">Optional, and off until you give an action a key. Useful in a reader's fullscreen, or on sites that
+      block right-clicks. The browser handles these keys, so they work on every page and never clash with a site's own
+      keys. Translate here acts on the canvas page or image under the pointer (no picture there: this page's canvas
+      pages).</p>
+    <div id="shortcut-list"></div>
+    <p class="hint" id="shortcut-note"></p>
+
+    <h2 id="languages">Languages</h2>
+    <p class="hint">The languages new jobs translate from and into: the same choice as the toolbar popup's From and
+      Into. The job panel (right-click an image → Translate with options…) can pick others for one image. Notes saved
+      in one language stay as they are; re-run an image to translate it into another.</p>
+    <div class="field">
+      <label for="lang-source">Translate from</label>
+      <select id="lang-source"></select>
+      <label for="lang-target">Translate into</label>
+      <select id="lang-target"></select>
+    </div>
+    <h3 style="margin-top:18px">Your languages</h3>
+    <p class="hint">The dropdowns list these. Write a language the way the LLM should read it; its name in its own
+      script helps, e.g. Traditional Chinese (繁體中文). Notes are extra instructions sent with every job into that
+      language, e.g. regional wording or how to write names.</p>
+    <div id="lang-list"></div>
+    <p class="row" style="margin-top:10px">
+      <button id="lang-add">Add a language</button>
+      <span id="lang-saved" class="ok"></span>
+    </p>
+
+    <h2 id="presets">Presets</h2>
+    <p class="hint">A preset is a full set of choices for a job: detector, OCR readers, LLM model and sampling, and
+      more, but not the languages (above). Built-in presets are read-only; Duplicate one to make your own. Pick presets in the toolbar popup (Next
+      jobs) or the job panel.</p>
+    <div id="presets-list"><p class="muted">Loading…</p></div>
+    <div id="preset-editor" class="editor" hidden>
+      <h2 id="preset-editor-title" style="margin-top:8px">Edit preset</h2>
+      <div class="field">
+        <label for="preset-name">Name</label>
+        <input id="preset-name" type="text" maxlength="80" autocomplete="off">
+      </div>
+      <p id="preset-base" class="hint"></p>
+      <div id="preset-groups"></div>
+      <p id="preset-error" class="bad" hidden></p>
+      <p class="row" style="margin-top:12px">
+        <button id="preset-save" class="primary">Save</button>
+        <button id="preset-close">Close</button>
+        <span id="preset-saved" class="ok"></span>
+      </p>
+    </div>
+
+    <h2 id="models">Models</h2>
+    <p class="hint">A text detector finds where the text is on a page; OCR readers turn it into characters, and each
+      reader knows only some languages. Pick them in the toolbar popup (Next jobs → Detector &amp; OCR) or in a
+      preset.</p>
+    <p class="hint">Text detectors and OCR models download from Hugging Face the first time a job needs them (pinned
+      versions, every file's checksum checked), into backend\models. You can download them ahead here. The LLM is your
+      own: Manga Notes never downloads or starts one.</p>
+    <label class="row" style="font-weight:400;margin-top:8px">
+      <input id="auto-download" type="checkbox" disabled>
+      Download models automatically when a job needs one, without asking
+    </label>
+    <p class="hint" style="margin-top:0">Off (the default): a job that needs a missing model is refused until you press
+      Download here or in the toolbar popup.</p>
+    <label class="row" style="font-weight:400;margin-top:8px">
+      <input id="offline" type="checkbox" disabled>
+      Offline: never download models
+    </label>
+    <p class="hint" style="margin-top:0">For a computer without internet: a job that needs a model that isn't
+      downloaded fails. Copy the backend/models folder from a computer that has them.</p>
+    <label class="row" style="font-weight:400;margin-top:8px">
+      <input id="unload-before-translate" type="checkbox" disabled>
+      Free the GPU memory before each translation
+    </label>
+    <p class="hint" style="margin-top:0">For a GPU shared with the LLM: the detector and OCR models are unloaded while
+      the LLM translates, so it has their memory too. Slower: they load again for the next image.</p>
+    <div id="models-list"><p class="muted">Checking…</p></div>
+    <p class="row" style="margin-top:10px">
+      <button id="models-needed">Download what my choices need</button>
+      <span id="models-note" class="muted"></span>
+    </p>
+
+    <details class="advanced" id="advanced">
+      <summary>Advanced</summary>
+      <h2>Storage</h2>
+      <p class="hint">Saved notes live in the backend's database (backend\data\manga_notes.db). Images are never stored.</p>
+      <div id="storage"><p class="muted">Open this section to check the database.</p></div>
+      <p style="margin-top:14px"><button id="clear" class="danger" disabled>Clear all notes…</button></p>
+      <p class="hint">Deletes every saved note, image fingerprint and job history entry in the database. Presets, settings, series and glossaries are kept. No file is deleted.</p>
+      <h2>Sites</h2>
+      <p class="hint">Clear one site's notes: its images, job history and snips. An image also seen on another site keeps
+        its notes there; only this site's addresses for it are removed. Like Clear all, this deletes database rows only.</p>
+      <div id="sites"><p class="muted">Open this section to check the database.</p></div>
+      <h2>Diagnostics</h2>
+      <label><input id="diagnostics" type="checkbox"> Show the Canvas test</label>
+      <p class="hint">For a site where Manga Notes doesn't work: a Canvas test button in the toolbar popup (and an item in
+        the right-click menu) shows a report on the page's canvases and images, fullscreen, and whether Manga Notes can
+        read them. It measures only: nothing is kept or sent to the backend. Off by default.</p>
+    </details>
+
+    <dialog id="clear-dialog">
+      <h2 id="clear-title">Clear all notes?</h2>
+      <p id="clear-summary"></p>
+      <p>Presets, settings, series and glossaries are kept. This can't be undone, though any page can be translated again.</p>
+      <label for="clear-confirm">Type CLEAR to confirm</label>
+      <input id="clear-confirm" type="text" spellcheck="false" autocomplete="off">
+      <p id="clear-error" class="bad" hidden></p>
+      <div class="actions">
+        <button id="clear-cancel" type="button">Cancel</button>
+        <button id="clear-go" type="button" class="danger" disabled>Delete all notes</button>
+      </div>
+    </dialog>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# Local environment and tools (all standalone, inside this folder)
+.venv/
+backend/.venv/
+backend/.python/
+backend/.cache/
+backend/tools/
+extension/tools/
+extension/.cache/
+
+# Model weights and runtime data (database, token, logs)
+backend/models/
+backend/data/
+
+# User's own test pages
+samples/
+
+# User's own prompt files (add-ons, prompt versions)
+backend/prompts/local/
+
+# Private working notes and local tool settings
+CLAUDE.md
+.claude/
+docs/mockups/
+.vs/
+.vscode/
+
+# Optional advanced backend settings (address, folders, device), only if the user writes one
+backend/config.toml
+
+# Scratch space
+.scratch/
+
+# Python / Node build noise
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+extension/dist/
