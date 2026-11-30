@@ -232,6 +232,17 @@ export class Tracker {
     this.byKey.set(key, e);
   }
 
+  /** Another key that finds this entry, its own key unchanged (a canvas's job: each page it translates has one). */
+  alias(e: Entry, key: string): void {
+    if (this.entries.get(e.el) === e) this.byKey.set(key, e);
+  }
+
+  /** That key no longer finds any entry (the canvas shows another page than its job's). */
+  unalias(key: string): void {
+    const e = this.byKey.get(key);
+    if (e && e.key !== key) this.byKey.delete(key);
+  }
+
   setResult(e: Entry, result: Result): void {
     e.result = result;
     if (e.el instanceof HTMLImageElement) e.src = e.el.currentSrc || e.el.src; // a canvas keeps its page's id

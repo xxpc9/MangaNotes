@@ -12,6 +12,7 @@ and all of them have load(device, model_dir) and unload(). Swapping a model is a
 from __future__ import annotations
 
 import importlib
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -212,9 +213,12 @@ class ModelManager:
 
     def __init__(self, config: Config):
         self.config = config
-        self.device, self.cpu_reason = choose_device(config.model_manager.device)
-        if self.cpu_reason:
-            print(f"Models run on the CPU: {self.cpu_reason}. The Light preset is recommended.")
+        # Choosing the device loads PyTorch, which takes seconds (about 18 s on a cold start). That happens in the
+        # background, so the server answers at once (saved notes, settings); whatever needs the device (a model
+        # loading, the status) waits for it.
+        self._device: tuple[str, str | None] = ("cpu", None)
+        self._device_ready = threading.Event()
+        threading.Thread(target=self._choose_device, name="device-check", daemon=True).start()
         self._loaded: dict[str, Any] = {}
         self._model_dirs: dict[str, Any] = {}
         self.cpu_fallbacks: dict[str, str] = {}  # model -> why its GPU code failed (it runs on the CPU)
@@ -223,6 +227,37 @@ class ModelManager:
         # settings → Models (settings.py): the server sets them from the database, and again when they change
         self.auto_download = False
         self.offline = False
+
+    def _choose_device(self) -> None:
+        try:
+            self._device = choose_device(self.config.model_manager.device)
+        except Exception as e:  # PyTorch itself failed to load: the CPU path then fails with the real error
+            self._device = ("cpu", f"the GPU check failed ({type(e).__name__}: {e})")
+        finally:
+            self._device_ready.set()
+        if self._device[1]:
+            print(f"Models run on the CPU: {self._device[1]}. The Light preset is recommended.")
+
+    def device_known(self) -> bool:
+        """Has the GPU check finished? (Right after start it may still be loading PyTorch.)"""
+        return self._device_ready.is_set()
+
+    @property
+    def device(self) -> str:
+        """cuda, mps or cpu; waits for the GPU check if it hasn't finished yet."""
+        self._device_ready.wait()
+        return self._device[0]
+
+    @device.setter
+    def device(self, value: str) -> None:  # tests: as on a machine with this device
+        self._device_ready.wait()
+        self._device = (value, self._device[1])
+
+    @property
+    def cpu_reason(self) -> str | None:
+        """Why models run on the CPU, when they do (shown in the toolbar status)."""
+        self._device_ready.wait()
+        return self._device[1]
 
     def device_for(self, name: str) -> str:
         return "cpu" if name in self.cpu_fallbacks else self.device

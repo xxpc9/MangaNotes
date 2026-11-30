@@ -2,9 +2,10 @@
 // (infinite scroll, lightboxes, single-image readers), are looked up by URL in batches and get their saved notes.
 // Only URLs are sent, and only to the backend; nothing is downloaded.
 import type { Result } from "../shared/api";
-import { hashDistance, parseCanvasId, SAME_PAGE_BITS, sameShape } from "../shared/canvas-math";
+import { parseCanvasId, samePage, sameShape } from "../shared/canvas-math";
 import { send } from "../shared/messages";
 import type { CanvasPage } from "./canvas";
+import { canvasLabel, diag, diagOn, shortId } from "./diag";
 
 const BATCH_MS = 250;
 const MAX_URLS = 200; // per request
@@ -52,6 +53,7 @@ export class AutoShow {
   /** Canvas pages (content/canvas.ts): a saved result for the page a canvas shows. */
   attachCanvas: (canvas: HTMLCanvasElement, result: Result, page: CanvasPage) => void = () => undefined;
   private timer: number | undefined;
+  private quick = false; // the next lookup runs at once (the first one after start), not after BATCH_MS
   private observer: MutationObserver | null = null;
   private readonly onLoad = (ev: Event) => {
     if (ev.target instanceof HTMLImageElement) this.queue(ev.target);
@@ -77,6 +79,7 @@ export class AutoShow {
     this.observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "srcset"] });
     // load doesn't bubble, but its capture phase passes the document: catches lazy images and srcset switches
     document.addEventListener("load", this.onLoad, true);
+    this.quick = true; // the images already on the page: looked up at once
     this.queueAll(document.documentElement);
   }
 
@@ -112,8 +115,14 @@ export class AutoShow {
 
   /** A canvas shows this page (on a site where canvas pages were translated): look its notes up with the next batch. */
   queueCanvas(canvas: HTMLCanvasElement, page: CanvasPage): void {
+    if (page.blank) return; // no page: nothing to look up (a blank page's fingerprint would match every other blank one)
     this.canvasPending.set(canvas, page);
-    if (this.timer === undefined) this.timer = window.setTimeout(() => this.flush(), BATCH_MS);
+    this.schedule();
+  }
+
+  /** The next lookup: at once for the page's images on start (their notes show sooner), then in batches. */
+  private schedule(): void {
+    if (this.timer === undefined) this.timer = window.setTimeout(() => this.flush(), this.quick ? 0 : BATCH_MS);
   }
 
   /** Clear all: nothing this page looked up is valid any more. */
@@ -128,11 +137,12 @@ export class AutoShow {
 
   queue(img: HTMLImageElement): void {
     this.pending.add(img);
-    if (this.timer === undefined) this.timer = window.setTimeout(() => this.flush(), BATCH_MS);
+    this.schedule();
   }
 
   private async flush(): Promise<void> {
     this.timer = undefined;
+    this.quick = false;
     const imgs = [...this.pending].filter((img) => {
       if (!img.isConnected) return false;
       if (img.complete && img.naturalWidth && Math.max(img.naturalWidth, img.naturalHeight) < MIN_SIDE) return false;
@@ -169,15 +179,34 @@ export class AutoShow {
     const canvases = [...this.canvasPending];
     this.canvasPending.clear();
     const ask = canvases.filter(([, page]) => !this.known.has(page.id));
+    if (diagOn()) {
+      for (const [canvas, page] of canvases) {
+        const k = this.known.get(page.id);
+        diag(`  lookup ${canvasLabel(canvas)} page ${shortId(page.id)}: ` +
+          (!this.known.has(page.id) ? "not known on this page yet: asking the backend" : k ? "known: has notes" : "known: no notes (asked before)") +
+          `; ${[...this.known.values()].filter(Boolean).length} pages with notes known here`);
+      }
+    }
     if (ask.length) {
-      const items = ask.map(([, page]) => ({ id: page.id, width: page.w, height: page.h }));
+      const items = ask.map(([, page]) => ({ id: page.id, width: page.w, height: page.h, ...(page.ignore ? { ignore: page.ignore } : {}) }));
       const { results } = await send("results/lookup-canvas", { site: location.hostname, items })
         .catch(() => ({ results: {} as Record<string, Result | null> }));
-      for (const { id } of items) if (id in results) this.known.set(id, results[id] ?? null);
+      for (const { id } of items) {
+        diag(`  backend: ${shortId(id)} → ${!(id in results) ? "no answer (offline?)" : results[id] ? `notes (image ${results[id]!.image_id})` : "no notes"}`);
+        if (id in results) this.known.set(id, results[id] ?? null);
+      }
     }
     for (const [canvas, page] of canvases) {
       const exact = this.known.get(page.id);
-      const result = exact && sameShape(page.w, page.h, exact.width, exact.height) ? exact : this.nearKnown(page);
+      const near = exact && sameShape(page.w, page.h, exact.width, exact.height) ? null : this.nearKnown(page);
+      const result = near ?? (exact && sameShape(page.w, page.h, exact.width, exact.height) ? exact : null);
+      if (diagOn()) {
+        const why = exact && !sameShape(page.w, page.h, exact.width, exact.height)
+          ? `its notes are for another shape (${exact.width}×${exact.height} vs ${page.w}×${page.h})` : "";
+        diag(`  ${canvasLabel(canvas)} ${shortId(page.id)}: ` + (result
+          ? (near ? "notes from a close page known here" : "notes for this page") + (canvas.isConnected ? "" : ", but the canvas left the page")
+          : `no notes${why ? `: ${why}` : ""}`));
+      }
       if (canvas.isConnected && result) this.attachCanvas(canvas, result, page);
     }
   }
@@ -186,7 +215,7 @@ export class AutoShow {
   private nearKnown(page: CanvasPage): Result | null {
     for (const [id, result] of this.known) {
       const other = result && parseCanvasId(id);
-      if (other && hashDistance(other.hash, page.hash) <= SAME_PAGE_BITS && sameShape(page.w, page.h, result.width, result.height)) return result;
+      if (other && samePage({ hash: other.hash, w: result.width, h: result.height }, page)) return result; // its masked bits left out
     }
     return null;
   }

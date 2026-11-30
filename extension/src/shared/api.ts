@@ -3,6 +3,7 @@
 export interface Status {
   version: string;
   device: string | null;
+  device_checking?: boolean; // right after the backend starts: it's still checking for a GPU (device is null)
   cpu_reason?: string | null; // why models run on the CPU (no NVIDIA GPU, or one older than PyTorch supports)
   cpu_fallbacks?: Record<string, string>; // models moved to the CPU this run because their GPU code failed: name -> why
   gpu: { name: string; vram_used_mb: number; vram_total_mb: number } | null;

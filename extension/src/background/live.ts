@@ -13,6 +13,8 @@ const STATUS_MS = 10000;
 
 const ports = new Set<browser.Runtime.Port>();
 let snapshot: JobsSnapshot | null = null;
+let snapshotAt = 0;
+const FRESH_MS = 5000; // a job list this recent is shown at once when a popup opens; an older one could mislead
 let timer: ReturnType<typeof setInterval> | undefined;
 let lastStatusAt = 0;
 
@@ -42,16 +44,19 @@ async function prune(s: JobsSnapshot): Promise<void> {
 }
 
 async function tick(): Promise<void> {
+  // the status (every STATUS_MS) runs alongside: it pushes to the popup itself when it arrives (onStatus below), so
+  // the job list never waits for it (the status asks the LLM server too, which can take a while)
+  if (Date.now() - lastStatusAt > STATUS_MS) {
+    lastStatusAt = Date.now();
+    checkStatus().catch(() => undefined);
+  }
   try {
     snapshot = await call<JobsSnapshot>("/jobs");
+    snapshotAt = Date.now();
     await prune(snapshot);
   } catch (e) {
     snapshot = null;
     if (e instanceof BackendError) checkSoon(0);
-  }
-  if (Date.now() - lastStatusAt > STATUS_MS) {
-    lastStatusAt = Date.now();
-    await checkStatus().catch(() => undefined);
   }
   await push();
 }
@@ -74,6 +79,9 @@ browser.runtime.onConnect.addListener((port) => {
   // opening the popup is "seeing" any failure
   setSession({ failedUnseen: false }).then(refreshIcon);
   lastStatusAt = 0;
+  // a popup opened again soon: what's known already (the last status and job list), at once
+  if (Date.now() - snapshotAt <= FRESH_MS) push().catch(() => undefined);
+  else snapshot = null;
   tick().catch(() => undefined);
   timer ??= setInterval(() => tick().catch(() => undefined), JOBS_MS);
 });

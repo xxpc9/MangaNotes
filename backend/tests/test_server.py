@@ -158,9 +158,12 @@ def test_jobs_run_first_come_first_served(data_dir):
         assert jobs[3]["result"]["blocks"][0]["translation"] == "t:img3"
 
 
+PAGE_PRINT = int("a5" * 32, 16)  # a drawn page's fingerprint (half its bits set; all zeros would be a blank canvas)
+
+
 def canvas_id(site: str, bits: int) -> str:
-    """A canvas page id whose fingerprint has `bits` set: fingerprints differ by the bits they don't share."""
-    return f"canvas:{site}/{((1 << bits) - 1):064x}"
+    """A canvas page id whose fingerprint differs from PAGE_PRINT in `bits` bits."""
+    return f"canvas:{site}/{PAGE_PRINT ^ ((1 << bits) - 1):064x}"
 
 
 def test_canvas_pages_are_saved_and_found_by_close_fingerprint(data_dir):
@@ -196,6 +199,29 @@ def test_canvas_pages_are_saved_and_found_by_close_fingerprint(data_dir):
         r = client.post("/storage/clear-site", json={"site": "sp.manga.example", "confirm": "DELETE NOTES FOR sp.manga.example"})
         assert r.status_code == 200, r.text
         assert lookup("sp.manga.example", saved) is None  # Clear notes for the site
+
+        # a blank canvas (one plain colour: a fingerprint of almost all zeros) is no page, even if one was saved
+        blank = "canvas:sp.manga.example/" + "0" * 63 + "f"
+        wait(client, submit(client, b"blank", blank, page_url=page)["job"]["id"])
+        assert lookup("sp.manga.example", blank) is None  # not by its own id
+        assert lookup("sp.manga.example", "canvas:sp.manga.example/" + "0" * 64) is None  # nor as a close one
+        later = canvas_id("sp.manga.example", 3)
+        wait(client, submit(client, b"canvas-3", later, page_url=page)["job"]["id"])
+        assert lookup("sp.manga.example", later)["blocks"][0]["translation"] == "t:canvas-3"  # pages still are
+
+
+def test_canvas_lookup_leaves_out_bits_under_the_extensions_own_notes():
+    """A screen capture with the extension's notes or chip on the page: the bits under them don't count."""
+    from app.canvas import nearest
+
+    saved = [{"url": canvas_id("s", 0), "image_id": 7, "width": 800, "height": 1200}]
+    covered = (1 << 40) - 1  # the 40 lowest bits were under our notes
+    capture = canvas_id("s", 40)  # ...and differ there only
+    assert nearest(capture, 400, 600, saved) is None  # all bits counted: 40 apart, another page
+    assert nearest(capture, 400, 600, saved, f"{covered:064x}") == 7  # those left out: the same page
+    other = f"canvas:s/{PAGE_PRINT ^ (((1 << 30) - 1) << 100):064x}"  # 30 bits apart outside the covered ones
+    assert nearest(other, 400, 600, saved, f"{covered:064x}") is None
+    assert nearest(capture, 400, 600, saved, "f" * 60 + "0000") is None  # most covered: too little to tell
 
 
 def test_repeated_url_and_same_image_are_cached(data_dir):

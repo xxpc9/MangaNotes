@@ -15,14 +15,34 @@ const CLEAR = 16; // alpha below this counts as transparent
 const SAME_COLOUR = 40; // summed RGB difference within which two pixels count as the same colour
 
 /**
+ * Areas of a picture to leave out, as boxes in fractions of it: in a screen capture, where Manga Notes' own notes,
+ * badges and hover chip are on top of the page. Their pixels aren't the reader's.
+ */
+export type Masks = Box[];
+
+/** Per pixel of a w × h picture: 1 where a mask covers it. */
+function maskGrid(w: number, h: number, masks: Masks): Uint8Array | null {
+  if (!masks.length) return null;
+  const grid = new Uint8Array(w * h);
+  for (const [x1, y1, x2, y2] of masks) {
+    const px1 = Math.max(0, Math.floor(x1 * w)), px2 = Math.min(w, Math.ceil(x2 * w));
+    const py1 = Math.max(0, Math.floor(y1 * h)), py2 = Math.min(h, Math.ceil(y2 * h));
+    for (let y = py1; y < py2; y++) grid.fill(1, y * w + px1, y * w + Math.max(px1, px2));
+  }
+  return grid;
+}
+
+/**
  * Where the page is inside the canvas: readers often draw it centred on a transparent or plain background. The
  * background is what at least three corners agree on; the box is the area that differs from it. No background, or
- * a box too small to be a page: the whole canvas.
+ * a box too small to be a page: the whole canvas. Masked pixels (masks) count for nothing either way.
  */
-export function pageBox(rgba: ArrayLike<number>, w: number, h: number): Box {
+export function pageBox(rgba: ArrayLike<number>, w: number, h: number, masks: Masks = []): Box {
   if (w < 4 || h < 4) return FULL_BOX;
   const at = (x: number, y: number) => (y * w + x) * 4;
-  const corners = [at(0, 0), at(w - 1, 0), at(0, h - 1), at(w - 1, h - 1)];
+  const masked = maskGrid(w, h, masks);
+  const corners = [at(0, 0), at(w - 1, 0), at(0, h - 1), at(w - 1, h - 1)].filter((i) => !masked?.[i / 4]);
+  if (corners.length < 3) return FULL_BOX;
   const clear = (i: number) => rgba[i + 3] < CLEAR;
   const close = (i: number, j: number) =>
     !clear(i) && !clear(j) && Math.abs(rgba[i] - rgba[j]) + Math.abs(rgba[i + 1] - rgba[j + 1]) + Math.abs(rgba[i + 2] - rgba[j + 2]) <= SAME_COLOUR;
@@ -43,7 +63,7 @@ export function pageBox(rgba: ArrayLike<number>, w: number, h: number): Box {
   const cols = new Array<number>(w).fill(0);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      if (!isBackground(at(x, y))) {
+      if (!masked?.[y * w + x] && !isBackground(at(x, y))) {
         rows[y]++;
         cols[x]++;
       }
@@ -108,12 +128,68 @@ export function dhash256(grid: ArrayLike<number>): string {
   return hex;
 }
 
-/** How many bits two fingerprints of the same length differ in. */
-export function hashDistance(a: string, b: string): number {
+/**
+ * The fingerprint bits masks touch (dhash256's order, as 64 hex digits; "" when none): a bit compares two neighbouring
+ * cells of the grid over the box, and is left out of comparisons when either cell overlaps a mask.
+ */
+export function maskedBits(box: Box, masks: Masks, cols = 17, rows = 16): string {
+  if (!masks.length) return "";
+  const [bx1, by1, bx2, by2] = box;
+  const covered = (c: number, r: number) => {
+    const x1 = bx1 + ((bx2 - bx1) * c) / cols, x2 = bx1 + ((bx2 - bx1) * (c + 1)) / cols;
+    const y1 = by1 + ((by2 - by1) * r) / rows, y2 = by1 + ((by2 - by1) * (r + 1)) / rows;
+    return masks.some(([mx1, my1, mx2, my2]) => mx1 < x2 && mx2 > x1 && my1 < y2 && my2 > y1);
+  };
+  let hex = "";
+  let nibble = 0;
+  let bits = 0;
+  let any = false;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const bit = covered(c, r) || covered(c + 1, r) ? 1 : 0;
+      any ||= bit === 1;
+      nibble = (nibble << 1) | bit;
+      if (++bits === 4) {
+        hex += nibble.toString(16);
+        nibble = 0;
+        bits = 0;
+      }
+    }
+  }
+  return any ? hex : "";
+}
+
+/** How many bits are set in a hex string. */
+export function bitCount(hex: string): number {
+  return hashDistance(hex, "0".repeat(hex.length));
+}
+
+/** Either set of left-out bits ("" for none). */
+function orBits(a?: string, b?: string): string {
+  if (!a) return b ?? "";
+  if (!b) return a;
+  let out = "";
+  for (let i = 0; i < a.length; i++) out += (parseInt(a[i], 16) | parseInt(b[i], 16)).toString(16);
+  return out;
+}
+
+/**
+ * A fingerprint this close to all zeros is a flat picture: one plain colour, or nearly (a blank canvas a reader keeps
+ * for later, a loading screen). No page: it isn't translated, looked up or matched. A real page has far more
+ * light-to-dark steps than this.
+ */
+export const FLAT_BITS = 8; // of 256
+
+export function isFlat(hash: string): boolean {
+  return hashDistance(hash, "0".repeat(hash.length)) <= FLAT_BITS;
+}
+
+/** How many bits two fingerprints of the same length differ in; ignore: bits left out (masked, as maskedBits). */
+export function hashDistance(a: string, b: string, ignore = ""): number {
   if (a.length !== b.length) return Number.POSITIVE_INFINITY;
   let n = 0;
   for (let i = 0; i < a.length; i++) {
-    let x = parseInt(a[i], 16) ^ parseInt(b[i], 16);
+    let x = (parseInt(a[i], 16) ^ parseInt(b[i], 16)) & ~(ignore ? parseInt(ignore[i], 16) : 0) & 15;
     while (x) {
       n += x & 1;
       x >>= 1;
@@ -130,9 +206,21 @@ export function sameShape(w1: number, h1: number, w2: number, h2: number, tolera
   return Math.abs(a - b) / b <= tolerance;
 }
 
-/** Same page: fingerprints close enough and the same shape. */
-export function samePage(a: { hash: string; w: number; h: number }, b: { hash: string; w: number; h: number }): boolean {
-  return hashDistance(a.hash, b.hash) <= SAME_PAGE_BITS && sameShape(a.w, a.h, b.w, b.h);
+/** Fewer bits than this left to compare (most of the page masked): the fingerprints can't tell, the shape decides. */
+const MIN_COMPARED_BITS = 64;
+
+/**
+ * Same page: fingerprints close enough and the same shape. Bits either one left out (ignore: masked, our own notes or
+ * chip in a capture) aren't compared; the allowance shrinks with them (SAME_PAGE_BITS of 256).
+ */
+export function samePage(
+  a: { hash: string; w: number; h: number; ignore?: string }, b: { hash: string; w: number; h: number; ignore?: string },
+): boolean {
+  if (!sameShape(a.w, a.h, b.w, b.h)) return false;
+  const ignore = orBits(a.ignore, b.ignore);
+  const compared = 256 - (ignore ? bitCount(ignore) : 0);
+  if (compared < MIN_COMPARED_BITS) return true;
+  return hashDistance(a.hash, b.hash, ignore) <= Math.round((SAME_PAGE_BITS * compared) / 256);
 }
 
 const ID = /^canvas:([^/\s]+)\/([0-9a-f]{64})$/;

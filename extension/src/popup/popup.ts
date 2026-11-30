@@ -531,7 +531,16 @@ browser.storage.onChanged.addListener(async (changes, area) => {
 
 // ------------------------------------------------------------ start
 
+// Everything that waits on the backend or the page starts at once and fills in as it arrives: the live view (status
+// and jobs), the Next jobs choices and the canvas count no longer wait for each other.
 (async () => {
+  let ready = false; // settings are loaded: render() can run
+  const port = browser.runtime.connect({ name: "popup" });
+  port.onMessage.addListener((message) => {
+    state = message as PopupState;
+    if (ready) render();
+  });
+  const choicesReply = send("choices/get", {});
   settings = await getSettings();
   const [active] = await browser.tabs.query({ active: true, currentWindow: true });
   if (active?.id != null) {
@@ -545,22 +554,21 @@ browser.storage.onChanged.addListener(async (changes, area) => {
     tab = { id: active.id, host };
     restrictedTab = !(await browser.tabs.sendMessage(active.id, { type: "ping", payload: {} }).catch(() => false));
   }
+  ready = true;
   render();
   if (!restrictedTab && settings.enabled && settings.canvasPages) {
-    canvasPages = (await send("canvas/find", {})).count;
-    if (canvasPages) render();
+    send("canvas/find", {}).then(({ count }) => {
+      canvasPages = count;
+      if (canvasPages) render();
+    }).catch(() => undefined);
   }
-  const port = browser.runtime.connect({ name: "popup" });
-  port.onMessage.addListener((message) => {
-    state = message as PopupState;
-    render();
-  });
-  const choices = await send("choices/get", {});
+  const modelsChecked = checkModels(); // needs the tab's site (its own choices), known from here
+  const choices = await choicesReply;
   presets = choices.presets;
   slots = choices.slots;
   models = choices.models;
   defaultTarget = choices.defaultTarget;
   renderChoices(choices.error);
   render();
-  await checkModels();
+  await modelsChecked;
 })();

@@ -17,7 +17,7 @@ export function renderStatus(target: HTMLElement, reply: StatusReply): void {
   const s = reply.status;
   target.append(el("p", `Connected to backend ${s.version}`, "ok"));
   const rows: [string, string, string?][] = [
-    ["Device", s.gpu ? `${s.gpu.name} (${s.gpu.vram_used_mb} / ${s.gpu.vram_total_mb} MB VRAM used)` : (s.device ?? "unknown")],
+    ["Device", s.gpu ? `${s.gpu.name} (${s.gpu.vram_used_mb} / ${s.gpu.vram_total_mb} MB VRAM used)` : (s.device ?? (s.device_checking ? "checking for a GPU…" : "unknown"))],
     ["Models loaded", s.models_loaded.length ? s.models_loaded.join(", ") : "none yet (they load on the first job)"],
   ];
   if (s.llm.reachable) {
