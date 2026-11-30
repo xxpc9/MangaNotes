@@ -93,7 +93,8 @@
     </p>
     <p id="llm-remote" class="warn-box" hidden><strong>Not on this computer.</strong> Page text (and the page image,
       for presets that send it) will be sent to this address. Use only a service you trust; it applies its own rules
-      to what it translates.</p>
+      to what it translates.<span id="llm-plain" hidden> The address starts with <code>http://</code>: the text, the
+      image and your API key travel unencrypted. Use <code>https://</code> if the service offers it.</span></p>
     <label for="llm-key">API key <span class="muted">(optional: only for servers that ask for one)</span></label>
     <div class="row">
       <input id="llm-key" type="password" spellcheck="false" autocomplete="off">
@@ -267,10 +268,14 @@
         its notes there; only this site's addresses for it are removed. Like Clear all, this deletes database rows only.</p>
       <div id="sites"><p class="muted">Open this section to check the database.</p></div>
       <h2>Diagnostics</h2>
-      <label><input id="diagnostics" type="checkbox"> Show the Canvas test</label>
+      <label><input id="diagnostics" type="checkbox"> Show the Canvas test and log canvas page flips</label>
       <p class="hint">For a site where Manga Notes doesn't work: a Canvas test button in the toolbar popup (and an item in
         the right-click menu) shows a report on the page's canvases and images, fullscreen, and whether Manga Notes can
         read them. It measures only: nothing is kept or sent to the backend. Off by default.</p>
+      <p class="hint">On reader sites, each look at a canvas after a page turn is also written to the browser console
+        (F12 → Console, "Manga Notes [canvas]"): what was found, how each canvas is shown (opacity, stacking, its
+        parent element's name), and whether notes were looked up and shown. It holds short page fingerprints, sizes and
+        timings only: no images, no text, no addresses.</p>
     </details>
 
     <dialog id="clear-dialog">

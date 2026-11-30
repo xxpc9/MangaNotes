@@ -8,7 +8,7 @@ import { jobLanguages } from "../shared/languages";
 import { choicesFor, hostOf, jobOverrides } from "../shared/overrides";
 import { getSettings, onSettingsChanged } from "../shared/settings";
 import * as backend from "./backend";
-import { canvasPicture } from "./canvas";
+import { canvasPicture, captureWait } from "./canvas";
 import { captureProbe } from "./canvas-probe"; // diagnostics: the Canvas test
 import { refreshIcon } from "./icon";
 import { fetchImage } from "./image"; // diagnostics: the Canvas test's fetch check
@@ -250,6 +250,7 @@ const handlers: Handlers = {
       return { results: {} }; // offline or no token: nothing to show
     }
   },
+  "canvas/capture-wait": async () => ({ waitMs: captureWait() }),
   "canvas/picture": async (p, sender) =>
     sender.tab?.id == null ? { ok: false, message: "No tab" } : canvasPicture(p, sender.tab.id),
   "canvas/find": async () => {

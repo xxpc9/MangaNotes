@@ -38,9 +38,20 @@ class DownloadFailed(RuntimeError):
     """The download itself failed (no connection, Hugging Face unreachable, a refused file)."""
 
 
+_manifest: tuple[int, dict] | None = None  # (the file's mtime_ns, its contents)
+_manifest_lock = threading.Lock()
+
+
 def load_manifest() -> dict:
-    with open(MANIFEST_PATH, "rb") as f:
-        return tomllib.load(f)
+    """manifest.toml, read once and again only when the file changes (the model list asked for it hundreds of times
+    per request). Read-only: callers must not change what it returns."""
+    global _manifest
+    mtime = MANIFEST_PATH.stat().st_mtime_ns
+    with _manifest_lock:
+        if _manifest is None or _manifest[0] != mtime:
+            with open(MANIFEST_PATH, "rb") as f:
+                _manifest = (mtime, tomllib.load(f))
+        return _manifest[1]
 
 
 def file_url(repo: str, revision: str, path: str) -> str:
@@ -109,7 +120,7 @@ def model_status(name: str, models_dir: Path) -> dict:
         "status": status,
         "size_bytes": sum(s for s in sizes if s),
         "missing_bytes": sum(s or 0 for f, s in zip(entry["files"], sizes) if f["path"] in missing),
-        "requires": entry.get("requires", []),
+        "requires": list(entry.get("requires", [])),  # a copy: the manifest is shared
         "license": entry.get("license"),
         "source": f"huggingface.co/{entry['repo']}",
         "revision": entry["revision"],

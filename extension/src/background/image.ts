@@ -26,8 +26,11 @@ export async function thumbnail(image: Blob): Promise<string | null> {
     const w = Math.max(1, Math.round(bitmap.width * scale));
     const h = Math.max(1, Math.min(Math.round(bitmap.height * scale), THUMB_SIDE * 4)); // tall strips: the top part
     const canvas = new OffscreenCanvas(w, h);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, w, Math.round(bitmap.height * scale));
-    bitmap.close();
+    try {
+      canvas.getContext("2d")!.drawImage(bitmap, 0, 0, w, Math.round(bitmap.height * scale));
+    } finally {
+      bitmap.close(); // the decoded image goes at once, also when drawing fails
+    }
     const jpeg = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.75 })).arrayBuffer());
     let raw = "";
     for (let i = 0; i < jpeg.length; i += 0x8000) raw += String.fromCharCode(...jpeg.subarray(i, i + 0x8000));

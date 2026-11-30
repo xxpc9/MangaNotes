@@ -138,10 +138,14 @@ export interface MessageMap {
   };
   /** Saved results for canvas pages: the exact id, else the site's closest saved page (empty when offline). */
   "results/lookup-canvas": {
-    payload: { site: string; items: { id: string; width: number; height: number }[] };
+    // ignore: fingerprint bits a capture had under our own notes or chip (left out of the close match)
+    payload: { site: string; items: { id: string; width: number; height: number; ignore?: string }[] };
     reply: { results: Record<string, Result | null> };
   };
   /** A screen capture of a canvas the page won't let us read: the page's place and fingerprint; full: its PNG too. */
+  // how long until a screen capture may be taken (captures are spaced out): the page waits that long with its notes
+  // showing, then hides them only for the capture itself
+  "canvas/capture-wait": { payload: Record<string, never>; reply: { waitMs: number } };
   "canvas/picture": {
     payload: {
       page: { x: number; y: number; w: number; h: number }; // the canvas, CSS px of the page (Firefox)
@@ -152,8 +156,14 @@ export interface MessageMap {
       ratio: number; // the canvas's drawing pixels per CSS pixel
       natural: { w: number; h: number }; // its drawing size
       full: boolean;
+      // where our own notes, badges and chip are over the captured area (fractions of it): left out of the page's box
+      // and fingerprint, so a look needn't hide them (a capture for translating hides them instead)
+      masks?: [number, number, number, number][];
+      // the page this canvas showed at its last look: when the capture still shows it (compared inside its box, so
+      // the reader's own toolbar over the edges doesn't count), the reply keeps its box and fingerprint
+      known?: { box: [number, number, number, number]; hash: string; w: number; h: number; ignore?: string };
     };
-    reply: { ok: true; box: [number, number, number, number]; hash: string; png?: string } | { ok: false; message: string };
+    reply: { ok: true; box: [number, number, number, number]; hash: string; png?: string; ignore?: string } | { ok: false; message: string };
   };
   /** The popup's ▣ Canvas button: how many canvas pages the active tab has (0: none, or it can't be asked). */
   "canvas/find": { payload: {}; reply: { count: number } };

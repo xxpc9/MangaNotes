@@ -11,14 +11,24 @@ const ICONS = {
   off: { 16: "icons/icon-off-16.png", 32: "icons/icon-off-32.png" },
 };
 
+let shown = ""; // what the icon shows now: it's set again only when this changes (status checks call this often)
+
 export async function refreshIcon(): Promise<void> {
   const [{ enabled }, status, failedUnseen, jobCount] = await Promise.all([
     getSettings(), getSession("status"), getSession("failedUnseen"), getSession("jobCount"),
   ]);
-  await browser.action.setIcon({ path: enabled ? ICONS.on : ICONS.off });
   const badge = iconBadge(enabled, status?.ok !== false, failedUnseen, jobCount);
-  await browser.action.setBadgeText({ text: badge.text });
-  await browser.action.setBadgeBackgroundColor({ color: badge.color });
+  const next = JSON.stringify([enabled, badge.text, badge.color]);
+  if (next === shown) return;
+  shown = next;
+  try {
+    await browser.action.setIcon({ path: enabled ? ICONS.on : ICONS.off });
+    await browser.action.setBadgeText({ text: badge.text });
+    await browser.action.setBadgeBackgroundColor({ color: badge.color });
+  } catch (e) {
+    shown = ""; // try again next time
+    throw e;
+  }
 }
 
 const TAB_BADGE = {

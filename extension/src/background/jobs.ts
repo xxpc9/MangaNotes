@@ -13,7 +13,7 @@ import { getSettings, normalizeUrl } from "../shared/settings";
 import { BackendError, call } from "./backend";
 import { refreshIcon, setTabBadge } from "./icon";
 import { FetchError, fetchImage, fromBase64, thumbnail } from "./image";
-import { setSession, updateSession } from "./session";
+import { capJobEntries, getSession, setSession, updateSession } from "./session";
 import { checkSoon, checkStatus, isOffline, lastStatus, onStatus } from "./status";
 
 const STORE = "trackedJobs";
@@ -188,8 +188,12 @@ export async function translate(src: Source, resubmits = 0): Promise<Reply> {
     });
     await updateSession("mine", (mine) => {
       mine[jobId] = { tabId: src.tabId, frameId: src.frameId, key: src.key, title: src.pageTitle };
+      capJobEntries(mine);
     });
-    if (thumb) await updateSession("thumbs", (thumbs) => void (thumbs[jobId] = thumb));
+    if (thumb) await updateSession("thumbs", (thumbs) => {
+      thumbs[jobId] = thumb;
+      capJobEntries(thumbs);
+    });
     badge(src, { kind: "queued", position: position(jobId) });
     return { ok: true };
   } catch (e) {
@@ -208,6 +212,7 @@ export async function follow(job: Job, t: { key: string; tabId: number; frameId:
   await track({ jobId: job.id, key: t.key, tabId: t.tabId, frameId: t.frameId, imageUrl: null, pageUrl: "", pageTitle: t.pageTitle, resubmits: 0, kind: job.kind as JobKind });
   await updateSession("mine", (mine) => {
     mine[job.id] = { tabId: t.tabId, frameId: t.frameId, key: t.key, title: t.pageTitle };
+    capJobEntries(mine);
   });
   badge(t, { kind: "queued", position: position(job.id) });
 }
@@ -295,6 +300,7 @@ function position(jobId: string): number | null {
 }
 
 async function setJobCount(count: number): Promise<void> {
+  if ((await getSession("jobCount")) === count) return; // every job check reports it; only a change redraws the icon
   await setSession({ jobCount: count });
   await refreshIcon();
 }
@@ -383,9 +389,10 @@ export async function catchUp(): Promise<void> {
 }
 
 // Firefox upgrades an extension's ws:// to wss://, which the plain-HTTP backend can't accept, so Firefox follows
-// jobs over HTTP only. In Chrome this is the fallback while the socket is down.
+// jobs over HTTP only: often (a check is about 2 ms on this computer), so notes appear right as the job finishes.
+// Polling runs only while jobs are tracked. In Chrome this is the fallback while the socket is down.
 const SOCKETS = __BROWSER__ !== "firefox";
-const POLL_MS = SOCKETS ? 2000 : 1000;
+const POLL_MS = SOCKETS ? 2000 : 400;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Without an open socket, ask the backend over HTTP while jobs are tracked. */

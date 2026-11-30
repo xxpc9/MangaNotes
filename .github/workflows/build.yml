@@ -32,7 +32,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.number }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Releases come from main only
         if: inputs.release && github.ref != 'refs/heads/main'
         run: |
@@ -67,8 +67,8 @@ jobs:
       run:
         working-directory: extension
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "26.13.0"
       - name: Install packages (exact versions from package-lock.json)
@@ -91,8 +91,8 @@ jobs:
       MPLBACKEND: Agg
       HF_HUB_DISABLE_TELEMETRY: "1"
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v10.4.0 # setup-uv has no short tags (@v10) since v8: name the full version
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.6"
           enable-cache: true
@@ -117,8 +117,8 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "26.13.0"
 
@@ -130,13 +130,13 @@ jobs:
           node build.mjs
 
       - name: Keep the builds on the run's page (14 days)
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: manga-notes-${{ needs.check.outputs.version }}-firefox
           path: extension/dist/firefox/
           retention-days: 14
           if-no-files-found: error
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: manga-notes-${{ needs.check.outputs.version }}-chrome
           path: extension/dist/chrome/
