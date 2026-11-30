@@ -93,7 +93,8 @@
     </p>
     <p id="llm-remote" class="warn-box" hidden><strong>Not on this computer.</strong> Page text (and the page image,
       for presets that send it) will be sent to this address. Use only a service you trust; it applies its own rules
-      to what it translates.</p>
+      to what it translates.<span id="llm-plain" hidden> The address starts with <code>http://</code>: the text, the
+      image and your API key travel unencrypted. Use <code>https://</code> if the service offers it.</span></p>
     <label for="llm-key">API key <span class="muted">(optional: only for servers that ask for one)</span></label>
     <div class="row">
       <input id="llm-key" type="password" spellcheck="false" autocomplete="off">

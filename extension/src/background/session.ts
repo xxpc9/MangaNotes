@@ -24,6 +24,8 @@ export async function setSession(changes: Partial<SessionData>): Promise<void> {
   await browser.storage.session.set(changes);
 }
 
+export { capJobEntries } from "../shared/caps"; // thumbnails and job locations stay within storage.session's quota
+
 let lock: Promise<unknown> = Promise.resolve();
 
 /** Read-modify-write of one session key, one at a time. */

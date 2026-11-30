@@ -159,6 +159,9 @@ export interface MessageMap {
       // where our own notes, badges and chip are over the captured area (fractions of it): left out of the page's box
       // and fingerprint, so a look needn't hide them (a capture for translating hides them instead)
       masks?: [number, number, number, number][];
+      // the page this canvas showed at its last look: when the capture still shows it (compared inside its box, so
+      // the reader's own toolbar over the edges doesn't count), the reply keeps its box and fingerprint
+      known?: { box: [number, number, number, number]; hash: string; w: number; h: number; ignore?: string };
     };
     reply: { ok: true; box: [number, number, number, number]; hash: string; png?: string; ignore?: string } | { ok: false; message: string };
   };

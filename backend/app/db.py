@@ -145,8 +145,18 @@ class Database:
             # WAL's usual setting: a commit no longer waits for the disk each time; the database still can't be
             # corrupted, and only a power cut right after a commit could lose that last change
             conn.execute("PRAGMA synchronous = NORMAL")
+            # with connections kept open, SQLite reuses the -wal file instead of deleting it: trimmed back to this
+            # size after each checkpoint (otherwise it stays at its largest, ~4 MB, beside a much smaller database)
+            conn.execute("PRAGMA journal_size_limit = 1048576")
             self._local.conn = conn
         return conn
+
+    def checkpoint(self) -> None:
+        """Folds the -wal file back into the database and empties it (the backend stopping): one tidy file on disk."""
+        try:
+            self._connection().execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass  # best effort: SQLite does it on its own the next time the database opens
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:

@@ -107,6 +107,23 @@ test("our own chip and notes in a screen capture: masked, they don't move the bo
   assert.equal(hashDistance("ff", "00", "f0"), 4, "ignored bits aren't counted");
 });
 
+test("a reader's toolbar over a captured canvas: inside the page's known box it's still the same page", () => {
+  const w = 400, h = 200;
+  const pageArea = page(120, 20, 280, 180);
+  const clean = picture(w, h, [30, 30, 30, 255], pageArea);
+  // the reader's own toolbar across the top of the screen, on top of the canvas in a screen capture
+  const withToolbar = picture(w, h, [30, 30, 30, 255], (x, y) => (y < 12 ? [235, 235, 240] : pageArea(x, y)));
+  const known = pageBox(clean, w, h);
+  const knownPage = { hash: dhash256(grayGrid(clean, w, h, known)), w: 160, h: 160 };
+
+  const fresh = pageBox(withToolbar, w, h);
+  assert.ok(!near(fresh, known), "found afresh, the toolbar moves the page's box");
+  const inside = { hash: dhash256(grayGrid(withToolbar, w, h, known)), w: 160, h: 160 };
+  assert.ok(samePage(inside, knownPage), "inside the known box, the same page");
+  const other = picture(w, h, [30, 30, 30, 255], (x, y) => (y < 12 ? [235, 235, 240] : page(120, 20, 280, 180, 3)(x, y)));
+  assert.ok(!samePage({ hash: dhash256(grayGrid(other, w, h, known)), w: 160, h: 160 }, knownPage), "another page still differs");
+});
+
 test("same page needs close fingerprints and the same shape", () => {
   const h = "0".repeat(64);
   const close = "0".repeat(60) + "ffff"; // 16 bits apart

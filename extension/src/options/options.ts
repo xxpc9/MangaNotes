@@ -100,6 +100,8 @@ async function showLlm(): Promise<void> {
   const s = reply.llm;
   llmUrl.value = s.base_url;
   llmRemote.hidden = !s.remote;
+  // elsewhere and plain http: what's sent (and the API key) isn't encrypted on the way
+  $("llm-plain").hidden = !s.remote || !/^http:/i.test(s.base_url);
   llmKey.value = "";
   llmKey.placeholder = s.api_key_set ? "•••••••• (set; type a new key to replace it)" : "(no key)";
   $<HTMLButtonElement>("llm-key-remove").disabled = !s.api_key_set;

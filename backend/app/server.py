@@ -20,7 +20,9 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket
 from fastapi import WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from starlette.formparsers import MultiPartParser
 
 from . import canvas, settings
 from .config import (DEFAULT_LLM_BASE_URL, LANGUAGE_FIELDS, Config, Languages, Preset, builtin_presets,
@@ -35,8 +37,36 @@ from .models import title as model_title
 from .models.download import download as download_model_files
 from .models.download import load_manifest, model_status, requirements
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 HEARTBEAT_S = 20
+
+# Uploads (POST /jobs) larger than this are refused before they're read: far above any real page (the 100-megapixel
+# decoding limit can't be reached by anything bigger), so it only stops absurd or broken uploads from filling memory.
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+
+# Image bytes stay in RAM, never on disk: Starlette moves an uploaded file over 1 MB into a temporary file. Kept in
+# memory up to the upload limit instead; anything bigger never gets that far (UploadLimit).
+MultiPartParser.spool_max_size = MAX_UPLOAD_BYTES + 1024 * 1024
+
+
+class UploadLimit:
+    """Refuses an upload by its declared size (Content-Length) before any of it is read: over MAX_UPLOAD_BYTES gets
+    413, and one without a declared size gets 411 (the extension always declares it), so no upload can grow past the
+    in-memory limit above."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and scope.get("method") == "POST" and scope.get("path") == "/jobs":
+            declared = dict(scope.get("headers") or []).get(b"content-length")
+            if declared is None or not declared.isdigit():
+                await JSONResponse({"detail": "an upload needs its size (Content-Length)"}, 411)(scope, receive, send)
+                return
+            if int(declared) > MAX_UPLOAD_BYTES:
+                await JSONResponse({"detail": f"upload over {MAX_UPLOAD_BYTES // 2**20} MB"}, 413)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class JobMeta(BaseModel):
@@ -259,8 +289,13 @@ def create_app(config: Config | None = None, pipeline=None, downloader=None) -> 
         queue.start()
         yield
         queue.stop()
+        db.checkpoint()
 
-    app = FastAPI(title="Manga Notes backend", version=VERSION, lifespan=lifespan)
+    # no /docs, /redoc or /openapi.json: they'd be the only pages open without the token (and /docs loads scripts from
+    # a CDN when opened); the API is described in the code
+    app = FastAPI(title="Manga Notes backend", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None,
+                  openapi_url=None)
+    app.add_middleware(UploadLimit)
     app.state.db, app.state.queue, app.state.token, app.state.events = db, queue, token, events
     origins = [f"{scheme}://{ext}" for ext in config.server.extension_ids for scheme in ("moz-extension", "chrome-extension")]
     app.add_middleware(

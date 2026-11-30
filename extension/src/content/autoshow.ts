@@ -11,6 +11,7 @@ const BATCH_MS = 250;
 const MAX_URLS = 200; // per request
 const MIN_SIDE = 100; // natural size below this (icons, avatars) isn't looked up
 const ASPECT_TOLERANCE = 0.01;
+const MAX_KNOWN = 5000; // looked-up addresses remembered per page
 
 /** Every URL an image can show, the displayed one first: currentSrc, src, srcset and <picture> sources. */
 export function candidateUrls(img: HTMLImageElement): string[] {
@@ -47,7 +48,15 @@ function fits(img: HTMLImageElement, result: Result): boolean {
 }
 
 export class AutoShow {
-  private known = new Map<string, Result | null>(); // url (or canvas page id) → result, for this page's lifetime
+  // url (or canvas page id) → result, for this page's lifetime; at most MAX_KNOWN, the oldest go first (a dropped
+  // one is simply looked up again if it shows up: endless-scroll pages see thousands of images)
+  private known = new Map<string, Result | null>();
+
+  private know(key: string, result: Result | null): void {
+    this.known.delete(key); // re-added at the end: the newest is kept longest
+    this.known.set(key, result);
+    if (this.known.size > MAX_KNOWN) this.known.delete(this.known.keys().next().value!);
+  }
   private pending = new Set<HTMLImageElement>();
   private canvasPending = new Map<HTMLCanvasElement, CanvasPage>();
   /** Canvas pages (content/canvas.ts): a saved result for the page a canvas shows. */
@@ -95,22 +104,22 @@ export class AutoShow {
 
   /** A result this page just got (a finished job): later elements with the same URL show it at once. */
   remember(img: HTMLImageElement, result: Result): void {
-    for (const url of candidateUrls(img).slice(0, 2)) this.known.set(url, result);
+    for (const url of candidateUrls(img).slice(0, 2)) this.know(url, result);
   }
 
   /** A job finished for a picture no element shows right now: an element that shows it later gets the notes. */
   rememberUrl(url: string, result: Result): void {
-    this.known.set(url, result);
+    this.know(url, result);
   }
 
   /** Forget: the image's URLs have no notes any more. */
   forget(img: HTMLImageElement): void {
-    for (const url of candidateUrls(img)) this.known.set(url, null);
+    for (const url of candidateUrls(img)) this.know(url, null);
   }
 
   /** Forget a canvas page: its id has no notes any more. */
   forgetId(id: string): void {
-    this.known.set(id, null);
+    this.know(id, null);
   }
 
   /** A canvas shows this page (on a site where canvas pages were translated): look its notes up with the next batch. */
@@ -157,7 +166,7 @@ export class AutoShow {
       const chunk = urls.slice(i, i + MAX_URLS);
       const { results } = await send("results/lookup", { urls: chunk }).catch(() => ({ results: {} as Record<string, Result | null> }));
       // a URL the backend didn't answer (offline) stays unknown and is asked again next time
-      for (const url of chunk) if (url in results) this.known.set(url, results[url] ?? null);
+      for (const url of chunk) if (url in results) this.know(url, results[url] ?? null);
     }
 
     for (const img of imgs) {
@@ -193,7 +202,7 @@ export class AutoShow {
         .catch(() => ({ results: {} as Record<string, Result | null> }));
       for (const { id } of items) {
         diag(`  backend: ${shortId(id)} → ${!(id in results) ? "no answer (offline?)" : results[id] ? `notes (image ${results[id]!.image_id})` : "no notes"}`);
-        if (id in results) this.known.set(id, results[id] ?? null);
+        if (id in results) this.know(id, results[id] ?? null);
       }
     }
     for (const [canvas, page] of canvases) {

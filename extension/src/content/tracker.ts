@@ -267,8 +267,18 @@ export class Tracker {
 
   setBadge(e: Entry, badge: HTMLDivElement | null): void {
     if (e.badge && e.badge !== badge) e.badge.remove();
+    if (this.entries.get(e.el) !== e) {
+      // an entry no longer tracked (its picture changed or left, while a job, a timer or the hover button still held
+      // it): nothing of it is placed any more, so a badge added now would sit at the window's top-left for good
+      badge?.remove();
+      e.badge = null;
+      return;
+    }
     e.badge = badge;
-    if (badge && !badge.isConnected) this.root.append(badge);
+    if (badge && !badge.isConnected) {
+      badge.style.display = "none"; // until the next sync places it: never shown at the window's corner first
+      this.root.append(badge);
+    }
     e.last = "";
     this.wakeUp();
   }

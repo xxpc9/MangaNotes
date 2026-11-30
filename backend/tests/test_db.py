@@ -76,6 +76,18 @@ def test_a_failed_transaction_leaves_the_connection_usable():
     assert db.get_setting("k") == 2
 
 
+def test_checkpoint_folds_the_wal_file_back_in():
+    db = new_db()
+    for i in range(30):
+        db.store_result(sha256=f"{i:064x}", width=800, height=1200, image_url=f"https://x/{i}.jpg", page_url=None,
+                        page=page("t"), settings={})
+    wal = Path(f"{db.path}-wal")
+    assert wal.exists() and wal.stat().st_size > 0  # kept connections reuse the -wal file
+    db.checkpoint()
+    assert wal.stat().st_size == 0  # emptied: everything is in the database file
+    assert db.image_for_url("https://x/29.jpg") is not None  # and still there
+
+
 def test_clear_all_works_while_other_threads_hold_connections():
     db = new_db()
     db.store_result(sha256="c" * 64, width=800, height=1200, image_url="https://x/c.jpg", page_url=None,

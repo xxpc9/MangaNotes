@@ -3,7 +3,8 @@
 // upload. Firefox captures the canvas's area by its page position, at the canvas's own detail, even the part outside
 // the window; Chrome captures what's on screen, so the canvas must be fully visible.
 import browser from "webextension-polyfill";
-import { analyzePage, pagePng, toBase64 } from "../shared/canvas-pixels";
+import { samePage } from "../shared/canvas-math";
+import { analyzeSmall, fingerprintSmall, pagePng, smallCopy, toBase64 } from "../shared/canvas-pixels";
 import type { MessageMap } from "../shared/messages";
 
 type Request = MessageMap["canvas/picture"]["payload"];
@@ -74,7 +75,18 @@ export async function canvasPicture(p: Request, tabId: number): Promise<Reply> {
     return await spaced(async () => {
       const { shot, sx, sy, sw, sh } = await capture(p, tabId);
       try {
-        const info = analyzePage(shot, sx, sy, sw, sh, p.masks ?? []);
+        const small = smallCopy(shot, sx, sy, sw, sh); // one small copy of the capture for both readings below
+        let info = analyzeSmall(small, p.masks ?? []);
+        // Still the page this canvas showed at its last look? Compared inside that page's box: in a screen capture the
+        // reader's own toolbar or menu sits on top, and over the canvas's edges it would move the box found afresh and
+        // make the same page look like another one. A translation takes the known page's identity only when that
+        // came from a clean reading (none of it left out under our own notes), so the job's fingerprint stays exact.
+        if (p.known && !(p.full && p.known.ignore)) {
+          const inside = fingerprintSmall(small, p.known.box, p.masks ?? []);
+          if (samePage({ ...inside, w: p.known.w, h: p.known.h }, p.known)) {
+            info = { box: p.known.box, hash: p.known.hash, blank: false, ...(inside.ignore ? { ignore: inside.ignore } : {}) };
+          }
+        }
         if (!p.full) return { ok: true, box: info.box, hash: info.hash, ...(info.ignore ? { ignore: info.ignore } : {}) };
         const png = await pagePng(shot, sx, sy, sw, sh, info.box, p.natural);
         return { ok: true, box: info.box, hash: info.hash, png: await toBase64(png.blob) };
