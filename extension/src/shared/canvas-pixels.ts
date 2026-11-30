@@ -1,6 +1,6 @@
 // Canvas pages: pixel work shared by the content script (reading a canvas) and the background (screen captures).
 // Everything happens on OffscreenCanvas copies in memory, which are dropped right after; nothing is written anywhere.
-import { dhash256, grayGrid, pageBox, type Box } from "./canvas-math";
+import { dhash256, grayGrid, maskedBits, pageBox, type Box, type Masks } from "./canvas-math";
 
 /** The small copy pages are found and fingerprinted on (longest side, pixels). */
 const SMALL = 512;
@@ -11,6 +11,7 @@ export interface PageInfo {
   box: Box; // where the page is inside the source area, as fractions
   hash: string; // its 256-bit fingerprint (64 hex digits)
   blank: boolean; // nothing readable: fully transparent (e.g. a WebGL canvas read back empty)
+  ignore?: string; // fingerprint bits under masks (our own notes or chip in a capture), left out of comparisons
 }
 
 /**
@@ -41,8 +42,12 @@ export function smallCopy(source: CanvasImageSource, sx: number, sy: number, sw:
   return { data: g.getImageData(0, 0, w, h).data, w, h };
 }
 
-/** Where the page is in an area, and its fingerprint. Throws like smallCopy on a canvas we may not read. */
-export function analyzePage(source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number): PageInfo {
+/**
+ * Where the page is in an area, and its fingerprint. Throws like smallCopy on a canvas we may not read. masks: parts
+ * of the area that aren't the page's (our own notes and chip in a screen capture, as fractions of the area): they
+ * don't move the box, and the fingerprint bits they touch are marked to leave out.
+ */
+export function analyzePage(source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, masks: Masks = []): PageInfo {
   const { data, w, h } = smallCopy(source, sx, sy, sw, sh);
   let opaque = false;
   for (let i = 3; i < data.length; i += 4) {
@@ -51,8 +56,9 @@ export function analyzePage(source: CanvasImageSource, sx: number, sy: number, s
       break;
     }
   }
-  const box = pageBox(data, w, h);
-  return { box, hash: dhash256(grayGrid(data, w, h, box)), blank: !opaque };
+  const box = pageBox(data, w, h, masks);
+  const ignore = maskedBits(box, masks);
+  return { box, hash: dhash256(grayGrid(data, w, h, box)), blank: !opaque, ...(ignore ? { ignore } : {}) };
 }
 
 /**
@@ -62,6 +68,34 @@ export function analyzePage(source: CanvasImageSource, sx: number, sy: number, s
 export async function pagePng(
   source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, box: Box, natural: { w: number; h: number },
 ): Promise<{ blob: Blob; w: number; h: number }> {
+  const { out, w, h } = drawPage(source, sx, sy, sw, sh, box, natural);
+  return { blob: await out.convertToBlob({ type: "image/png" }), w, h };
+}
+
+/**
+ * The same PNG as base64, for the content script. On some pages Firefox won't let a content script wait on
+ * convertToBlob's promise ("Permission denied to access property "constructor""); then a canvas element's
+ * toDataURL makes the PNG instead, which needs no promise. The element is never added to the page.
+ */
+export async function pageBase64(
+  source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, box: Box, natural: { w: number; h: number },
+): Promise<string> {
+  const { out, w, h } = drawPage(source, sx, sy, sw, sh, box, natural);
+  try {
+    return await toBase64(await out.convertToBlob({ type: "image/png" }));
+  } catch (e) {
+    if (typeof document === "undefined") throw e;
+    const el = document.createElement("canvas");
+    el.width = w;
+    el.height = h;
+    el.getContext("2d")!.drawImage(out, 0, 0);
+    return el.toDataURL("image/png").split(",", 2)[1];
+  }
+}
+
+function drawPage(
+  source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, box: Box, natural: { w: number; h: number },
+): { out: OffscreenCanvas; w: number; h: number } {
   const [x1, y1, x2, y2] = box;
   const px = sx + sw * x1, py = sy + sh * y1, pw = sw * (x2 - x1), ph = sh * (y2 - y1);
   const nw = natural.w * (x2 - x1), nh = natural.h * (y2 - y1);
@@ -73,7 +107,7 @@ export async function pagePng(
   const g = out.getContext("2d")!;
   g.imageSmoothingQuality = "high";
   g.drawImage(source, px, py, pw, ph, 0, 0, w, h);
-  return { blob: await out.convertToBlob({ type: "image/png" }), w, h };
+  return { out, w, h };
 }
 
 export async function toBase64(blob: Blob): Promise<string> {

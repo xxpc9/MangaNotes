@@ -61,10 +61,11 @@ export class HoverButton {
    */
   private imageAt(): Picture | null {
     const min = this.deps.minSide();
-    for (const el of document.elementsFromPoint(this.x, this.y)) {
+    const stack = document.elementsFromPoint(this.x, this.y); // one hit test, for images and canvases both
+    for (const el of stack) {
       if (el instanceof HTMLImageElement && el.naturalWidth >= min && el.naturalHeight >= min) return el;
     }
-    return this.deps.canvases() ? canvasAtPoint(this.x, this.y, min) : null;
+    return this.deps.canvases() ? canvasAtPoint(this.x, this.y, min, stack) : null;
   }
 
   private check(): void {

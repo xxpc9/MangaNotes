@@ -1,14 +1,17 @@
 """SQLite storage: one file, data/manga_notes.db, WAL mode.
 
 Only extracted data is stored: boxes (fractions of the image's natural size), readings, translations, URLs and the
-image's SHA-256. Never image bytes. Each call opens its own short connection, so the API threads and the GPU
-worker never share one.
+image's SHA-256. Never image bytes. Each thread (the API's worker threads, the GPU worker) has its own connection,
+opened on first use and kept: threads never share one. Opening and closing a connection per call was slow (about
+8 ms each on Windows), because closing the last connection to a WAL database makes SQLite checkpoint and delete the
+-wal and -shm files every time.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -117,6 +120,7 @@ class Database:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()  # this database's connection in each thread
         with self._tx() as c:
             c.execute("PRAGMA journal_mode=WAL")
             version = c.execute("PRAGMA user_version").fetchone()[0]
@@ -131,19 +135,29 @@ class Database:
                         c.execute(statement)
                     c.execute(f"PRAGMA user_version = {step}")
 
+    def _connection(self) -> sqlite3.Connection:
+        """This thread's connection, opened on first use. It closes when the thread ends or the Database goes."""
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self.path, timeout=30)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON")
+            # WAL's usual setting: a commit no longer waits for the disk each time; the database still can't be
+            # corrupted, and only a power cut right after a commit could lose that last change
+            conn.execute("PRAGMA synchronous = NORMAL")
+            self._local.conn = conn
+        return conn
+
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.path, timeout=30)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
+        """One transaction: committed at the end, rolled back on any error."""
+        conn = self._connection()
         try:
             yield conn
             conn.commit()
         except BaseException:
             conn.rollback()
             raise
-        finally:
-            conn.close()
 
     # ------------------------------------------------------------ images and lookups
 
@@ -172,11 +186,13 @@ class Database:
     def canvas_images(self, site: str) -> list[dict[str, Any]]:
         """A site's saved canvas pages (ids canvas:<site>/<fingerprint>), with their images' sizes: loose lookups."""
         prefix = f"canvas:{site.strip().lower()}/"
+        end = prefix[:-1] + chr(ord("/") + 1)  # every text starting with prefix sorts between prefix and this
         with self._tx() as c:
+            # a range on the address, the table's key: read through its index, not a scan of every saved address
             rows = c.execute(
                 "SELECT image_urls.url, image_urls.image_id, images.width, images.height FROM image_urls "
-                "JOIN images ON images.id = image_urls.image_id WHERE substr(image_urls.url, 1, ?) = ?",
-                (len(prefix), prefix),
+                "JOIN images ON images.id = image_urls.image_id WHERE image_urls.url >= ? AND image_urls.url < ?",
+                (prefix, end),
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -468,6 +484,10 @@ class Database:
             seen = {site_of(r[0]) for r in c.execute("SELECT page_url FROM snips UNION SELECT page_url FROM jobs")}
             for host in seen - {""}:  # sites with only snips or job history
                 plan.setdefault(host, {"only": set(), "shared": set()})
+            # every job and snip row once, with its site (the counts below match _site_rows for each site)
+            jobs = [(site_of(r["page_url"]) or site_of(r["image_url"]), r["page_url"], r["image_id"])
+                    for r in c.execute("SELECT image_id, image_url, page_url FROM jobs")]
+            snip_sites = [site_of(r["page_url"]) for r in c.execute("SELECT page_url FROM snips")]
             out = []
             for host, entry in plan.items():
                 only = entry["only"]
@@ -480,8 +500,9 @@ class Database:
                     ).fetchone()[0]
                 out.append({
                     "site": host, "images": len(only), "shared": len(entry["shared"]), "notes": notes,
-                    "jobs": len(self._site_rows(c, "jobs", host, only)),
-                    "snips": len(self._site_rows(c, "snips", host, only)),
+                    "jobs": sum(1 for site, page_url, image_id in jobs
+                                if site == host or (not page_url and image_id in only)),
+                    "snips": snip_sites.count(host),
                 })
         return sorted(out, key=lambda s: (-s["images"], -s["shared"], s["site"]))
 

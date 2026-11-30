@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  canvasId, dhash256, FULL_BOX, grayGrid, hashDistance, isCanvasId, pageBox, parseCanvasId, samePage, sameShape, type Box,
+  bitCount, canvasId, dhash256, FULL_BOX, grayGrid, hashDistance, isCanvasId, isFlat, maskedBits, pageBox, parseCanvasId,
+  samePage, sameShape, type Box,
 } from "../src/shared/canvas-math.ts";
 import { canvasTwins, IMAGE_ONLY, menuItems } from "../src/shared/menu-items.ts";
 
@@ -69,6 +70,41 @@ test("fingerprints: the same page at another size or position matches; another p
   assert.equal(a.length, 64);
   assert.ok(hashDistance(a, b) <= 20, `same page: ${hashDistance(a, b)} bits apart`);
   assert.ok(hashDistance(a, other) > 40, `other page: ${hashDistance(a, other)} bits apart`);
+});
+
+test("a flat canvas (one plain colour) is no page; a drawn page is never flat", () => {
+  const hashOf = (w: number, h: number, px: Uint8ClampedArray) => dhash256(grayGrid(px, w, h, pageBox(px, w, h)));
+  assert.ok(isFlat(hashOf(200, 100, picture(200, 100, [255, 255, 255, 255], () => null))), "all white");
+  assert.ok(isFlat(hashOf(200, 100, picture(200, 100, [20, 20, 20, 255], () => null))), "all dark");
+  assert.ok(!isFlat(hashOf(400, 200, picture(400, 200, [0, 0, 0, 0], page(120, 20, 280, 180)))), "a page");
+  assert.ok(isFlat("0".repeat(62) + "ff"), "8 bits: still flat");
+  assert.ok(!isFlat("0".repeat(61) + "1ff"), "9 bits: not");
+});
+
+test("our own chip and notes in a screen capture: masked, they don't move the box or change the page", () => {
+  const w = 400, h = 200;
+  const pageArea = page(120, 20, 280, 180);
+  const clean = picture(w, h, [0, 0, 0, 0], pageArea);
+  // the hover chip at the canvas's top-right corner, and a note box over the page, as a capture would show them
+  const ours = (x: number, y: number): [number, number, number] | null =>
+    (x >= 360 && y < 20) || (x >= 150 && x < 190 && y >= 40 && y < 80) ? [40, 90, 200] : pageArea(x, y);
+  const captured = picture(w, h, [0, 0, 0, 0], ours);
+  const masks: Box[] = [[0.9, 0, 1, 0.1], [150 / w, 0.2, 190 / w, 0.4]];
+
+  const box = pageBox(clean, w, h);
+  assert.ok(!near(pageBox(captured, w, h), box), "unmasked, the chip widens the box");
+  assert.ok(near(pageBox(captured, w, h, masks), box), "masked, the box is the page's");
+
+  const fp = (px: Uint8ClampedArray, m: Box[] = []) => {
+    const b = pageBox(px, w, h, m);
+    return { hash: dhash256(grayGrid(px, w, h, b)), w: 160, h: 160, ignore: maskedBits(b, m) };
+  };
+  const a = fp(clean), b = fp(captured, masks);
+  assert.ok(b.ignore && bitCount(b.ignore) > 0 && bitCount(b.ignore) < 128, "some bits left out, not most");
+  assert.ok(samePage(a, b), "the same page, with our notes on it");
+  assert.ok(!samePage(fp(picture(w, h, [0, 0, 0, 0], page(120, 20, 280, 180, 3))), b), "another page still differs");
+  assert.equal(maskedBits(box, []), "", "no masks: nothing left out");
+  assert.equal(hashDistance("ff", "00", "f0"), 4, "ignored bits aren't counted");
 });
 
 test("same page needs close fingerprints and the same shape", () => {

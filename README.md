@@ -170,6 +170,11 @@ also need to load its model. After that the models stay loaded, and later pages 
 "Free the GPU memory before each translation" in settings → Models, which reloads them for every page). The same
 happens when you switch to a preset that uses other models.
 
+**If notes look wrong, refresh the page.** Notes in the wrong place, notes from another page, a badge or hover
+button that doesn't go away: reload the page (F5). Nothing is lost: translated pages are saved, and their notes
+come back after the reload (with **Auto-show saved notes** on, the default). Refresh open tabs after you update or
+reload the extension too: a tab that was open before keeps the old version until it's reloaded.
+
 ## Settings
 
 Almost everything is set in the extension's settings page and saved by the extension or the backend. A few things

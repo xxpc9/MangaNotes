@@ -65,6 +65,8 @@ class CanvasPage(BaseModel):
     id: str = Field(max_length=400)  # canvas:<site>/<fingerprint>
     width: int = Field(gt=0)  # the page's size inside the canvas, in pixels (the shape check)
     height: int = Field(gt=0)
+    # fingerprint bits a screen capture had under the extension's own notes or chip: left out of the close match
+    ignore: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
 
 
 class CanvasLookupRequest(BaseModel):
@@ -156,7 +158,7 @@ def load_token(path: Path) -> str:
 
 
 def _gpu_info(models) -> dict[str, Any] | None:
-    if models is None or models.device not in ("cuda", "mps"):
+    if models is None or not models.device_known() or models.device not in ("cuda", "mps"):
         return None
     import torch
 
@@ -290,10 +292,12 @@ def create_app(config: Config | None = None, pipeline=None, downloader=None) -> 
                     llm_info["thinking"] = llm.observed_thinking()
             except LLMError as e:
                 llm_info.update(reachable=False, error=str(e))
+        known = models is not None and models.device_known()  # right after start, the GPU check may still run
         return {
             "version": VERSION,
-            "device": models.device if models else None,
-            "cpu_reason": models.cpu_reason if models else None,  # why models run on the CPU, when they do
+            "device": models.device if known else None,
+            "device_checking": models is not None and not known,
+            "cpu_reason": models.cpu_reason if known else None,  # why models run on the CPU, when they do
             # models the GPU safety net moved to the CPU this run: name -> why
             "cpu_fallbacks": {model_title(n): why for n, why in models.cpu_fallbacks.items()} if models else {},
             "gpu": _gpu_info(models),
@@ -402,11 +406,16 @@ def create_app(config: Config | None = None, pipeline=None, downloader=None) -> 
     @api.post("/lookup/canvas")
     def lookup_canvas(req: CanvasLookupRequest) -> dict[str, Any]:
         """Saved results for canvas pages (auto-show, page flips): the exact id, else the same site's closest saved
-        page (close fingerprint, same shape); null where none is known."""
+        page (close fingerprint, same shape); null where none is known, and always for a blank canvas (a flat
+        fingerprint: one plain colour is no page, even if one was saved by mistake)."""
         saved = db.canvas_images(req.site) if req.items else []
         results: dict[str, Any] = {}
         for item in req.items:
-            image_id = db.image_for_url(item.id) or canvas.nearest(item.id, item.width, item.height, saved)
+            parsed = canvas.parse_canvas_id(item.id)
+            if parsed is not None and canvas.is_flat(parsed[1]):
+                results[item.id] = None
+                continue
+            image_id = db.image_for_url(item.id) or canvas.nearest(item.id, item.width, item.height, saved, item.ignore)
             results[item.id] = db.latest_result(image_id) if image_id else None
         return {"results": results}
 
@@ -564,13 +573,15 @@ def create_app(config: Config | None = None, pipeline=None, downloader=None) -> 
     downloads_lock = threading.Lock()
 
     def model_entry(name: str) -> dict[str, Any]:
+        # the download's state first, as it is now, then the files: a download reported done has its files counted
+        download = dict(state) if (state := downloads.get(name)) else None
         info = model_status(name, config.models_dir)
         info["title"] = model_title(name)
         info["description"] = DESCRIPTIONS.get(name, "")
         info["role"] = "detector" if name in DETECTORS else "ocr" if name in OCR_READERS else "support"
         info["required_by"] = [n for n in load_manifest() if n != name and name in requirements(n)]
         info["used_by"] = [k for k, p in presets.items() if any(name in requirements(n) for n in needed_models(p))]
-        info["download"] = downloads.get(name)
+        info["download"] = download
         return info
 
     def resolve_preset(key: str | None, overrides: dict[str, Any]) -> Preset:

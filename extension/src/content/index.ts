@@ -17,9 +17,10 @@ import {
 } from "../shared/settings";
 import { AutoShow } from "./autoshow";
 import {
-  CanvasWatch, canvasAtPoint, isStill, pageNow, readsFast, pictureForJob, visibleCanvases, type CanvasPage,
+  CanvasWatch, canvasAtPoint, isShown, isStill, pageNow, setOwnLayer, readsFast, pictureForJob, visibleCanvases, type CanvasPage,
 } from "./canvas";
 import { noteContextClick, probe } from "./canvas-probe"; // diagnostics (settings → Advanced): the Canvas test
+import { canvasLabel, diag, setDiagnostics, shortId } from "./diag"; // diagnostics: the canvas page-flip log
 import { renderBadge, renderToast } from "./badge";
 import { createLayer, type Layer } from "./layer";
 import type { Rect } from "./mapping";
@@ -135,6 +136,7 @@ function showResult(img: Picture, result: Result, page?: CanvasPage): void {
   const { tracker: t, notes: n } = ensure();
   const e = t.track(img);
   if (page && img instanceof HTMLCanvasElement) {
+    diag(`  ${canvasLabel(img)}: notes shown for ${shortId(page.id)} (${result.blocks.length} notes, image ${result.image_id})`);
     e.box = page.box;
     e.src = page.id;
     canvasWatch.remember(img, page);
@@ -153,7 +155,10 @@ function hasNotesFor(img: Picture): boolean {
 /** Later elements (or a canvas flipped back to this page) show this result at once. */
 function rememberResult(e: Entry, result: Result): void {
   if (e.el instanceof HTMLImageElement) autoShow.remember(e.el, result);
-  else autoShow.rememberUrl(e.src, result);
+  else {
+    diag(`${canvasLabel(e.el)}: translated; remembered as ${shortId(e.src)} (${result.width}×${result.height})`);
+    autoShow.rememberUrl(e.src, result);
+  }
 }
 
 const autoShow = new AutoShow(showResult, hasNotesFor);
@@ -182,10 +187,21 @@ const canvasWatch = new CanvasWatch({
   changed: (canvas, page) => {
     const e = tracker?.get(canvas);
     if (e && e.src !== page.id) {
-      if (e.state && JOB_ACTIVE.includes(e.state.kind)) return; // its job goes on; the result belongs to the page it read
+      if (e.state?.kind === "fetching") return; // its page is being read for a job right now: that finishes first
+      // the old page's notes and badge go; a job running for it goes on, and its notes wait for its page to come back
+      diag(`  ${canvasLabel(canvas)}: ${page.blank ? "no page now" : "another page"}: the notes of ${shortId(e.src)} (${e.result ? "shown" : "none"}) go`);
       tracker!.onSwap(e);
     }
-    if (canvasSite() && autoShowHere()) autoShow.queueCanvas(canvas, page);
+    const job = canvasJobFor(page);
+    if (job) {
+      // this page's own job is queued or running: show its progress (its notes come with its result)
+      diag(`  ${canvasLabel(canvas)}: ${shortId(page.id)} has a job (${job[1].state.kind}): showing its progress`);
+      showCanvasJob(canvas, page, job[0], job[1]);
+      return;
+    }
+    if (page.blank) diag(`  ${canvasLabel(canvas)}: no page (one plain colour): not looked up`);
+    else if (canvasSite() && autoShowHere()) autoShow.queueCanvas(canvas, page);
+    else diag(`  ${canvasLabel(canvas)}: no lookup (${canvasSite() ? "auto-show is off for this site" : "not a canvas site yet"})`);
   },
   moved: (canvas, page) => {
     const e = tracker?.get(canvas);
@@ -194,6 +210,7 @@ const canvasWatch = new CanvasWatch({
     tracker!.touch(e);
   },
   slowNeeded: () => [...(tracker?.all() ?? [])].some((e) => e.el instanceof HTMLCanvasElement && !!e.result && readsFast(e.el)),
+  ownHost: () => layer?.host ?? null,
 });
 
 function minSide(): number {
@@ -241,8 +258,9 @@ async function canvasesForAll(): Promise<HTMLCanvasElement[]> {
   if (!canvasOn()) return [];
   const out: HTMLCanvasElement[] = [];
   for (const c of visibleCanvases(minSide())) {
-    const e = tracker?.get(c);
-    if (hasNotesFor(c) || (e?.state && JOB_ACTIVE.includes(e.state.kind)) || canvasWatch.isAnimated(c)) continue;
+    // busy: the page it shows has a job (another page on the same canvas can still be translated)
+    if (hasNotesFor(c) || canvasBusy(c) || canvasWatch.isAnimated(c)) continue;
+    if (canvasWatch.last(c)?.blank) continue; // showed no page at the last look (a blank spare canvas)
     if (await isStill(c)) out.push(c);
   }
   return out;
@@ -251,10 +269,8 @@ async function canvasesForAll(): Promise<HTMLCanvasElement[]> {
 /** The same without the animation check (counting for the menu's title, which must answer at once). */
 function canvasCount(): number {
   if (!canvasOn()) return 0;
-  return visibleCanvases(minSide()).filter((c) => {
-    const e = tracker?.get(c);
-    return !hasNotesFor(c) && !(e?.state && JOB_ACTIVE.includes(e.state.kind)) && !canvasWatch.isAnimated(c);
-  }).length;
+  return visibleCanvases(minSide()).filter((c) =>
+    !hasNotesFor(c) && !canvasBusy(c) && !canvasWatch.isAnimated(c) && !canvasWatch.last(c)?.blank).length;
 }
 
 /** Hides our layer for a screen capture, so notes and badges never appear in it. */
@@ -266,6 +282,26 @@ async function hideLayer(hidden: boolean): Promise<void> {
     layer?.host.style.removeProperty("visibility");
   }
 }
+
+/**
+ * Where our visible parts are on screen: each note box (not the group around them, which spans the whole picture),
+ * badge, hover chip and popup. Screen captures of a canvas leave these areas out of the page's fingerprint.
+ */
+function layerRects(): DOMRect[] {
+  if (!layer || layer.host.style.visibility === "hidden") return [];
+  const out: DOMRect[] = [];
+  const add = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) out.push(r);
+  };
+  for (const el of Array.from(layer.root.children)) {
+    if (!(el instanceof HTMLElement) || getComputedStyle(el).display === "none") continue;
+    if (el.classList.contains("group")) for (const box of Array.from(el.children)) add(box);
+    else add(el);
+  }
+  return out;
+}
+setOwnLayer({ rects: layerRects, hide: hideLayer });
 
 function autoShowHere(): boolean {
   return !!settings && autoShowFor(settings, location.hostname);
@@ -310,6 +346,7 @@ document.addEventListener(RELOADED, () => {
 getSettings().then((s) => {
   if (retired) return;
   settings = s;
+  setDiagnostics(s.diagnostics);
   if (s.enabled) start();
 });
 
@@ -320,6 +357,7 @@ onSettingsChanged((changes) => {
   if (!settings || retired) return;
   const was = settings;
   settings = { ...settings, ...changes };
+  setDiagnostics(settings.diagnostics);
   if ("enabled" in changes && changes.enabled !== was.enabled) {
     if (settings.enabled) start();
     else stop();
@@ -428,6 +466,49 @@ function lastCanvas(): HTMLCanvasElement | null {
 const jobUrls = new Map<string, string>(); // job key → the URL of the picture it reads, while the job runs
 const jobPages = new Map<string, CanvasPage>(); // job key → the canvas page it reads, while the job runs
 
+// Canvas jobs: one per page. Readers redraw or reuse a canvas, so while one page's job runs the same canvas can show
+// other pages, and those can be translated too. Each job has its own key (an alias of the canvas's entry while that
+// canvas shows the job's page) and belongs to its page, not to the canvas: its badge shows while its page is on screen,
+// and its notes go to its page whenever that's shown (canvasWatch's changed, and job/result).
+interface CanvasJob {
+  canvas: HTMLCanvasElement; // where its page was shown last
+  page: CanvasPage;
+  state: BadgeState; // its latest progress, to show again when its page comes back
+}
+const canvasJobs = new Map<string, CanvasJob>();
+let canvasJobSeq = 0;
+
+/** The job queued or running for this page (a close fingerprint counts), on any canvas. */
+function canvasJobFor(page: CanvasPage | undefined): [string, CanvasJob] | undefined {
+  if (!page || page.blank) return undefined;
+  for (const entry of canvasJobs) if (samePage(entry[1].page, page)) return entry;
+  return undefined;
+}
+
+/** This canvas shows a page whose job runs: its entry finds the job by its key and shows its progress. */
+function showCanvasJob(canvas: HTMLCanvasElement, page: CanvasPage, key: string, job: CanvasJob): void {
+  const { tracker: t } = ensure();
+  const e = t.track(canvas);
+  job.canvas = canvas;
+  e.src = page.id;
+  e.box = page.box;
+  t.alias(e, key);
+  setBadge(e, job.state);
+}
+
+/** Busy: the page it shows is being read for a job, or has a job queued or running (Translate all, ▣ Canvas, keys). */
+function canvasBusy(canvas: HTMLCanvasElement): boolean {
+  const e = tracker?.get(canvas);
+  if (e?.state && (e.state.kind === "fetching" || e.state.kind === "waiting")) return true;
+  return !!canvasJobFor(canvasWatch.last(canvas));
+}
+
+/** The key the background knows an entry's job by (Run next, Remove): a canvas's is its page's job's own. */
+function activeKey(e: Entry): string {
+  if (!(e.el instanceof HTMLCanvasElement)) return e.key;
+  return canvasJobFor(canvasWatch.last(e.el))?.[0] ?? e.key;
+}
+
 /** The entry a job's messages go to: its own, else a new element that shows the same picture (it takes the key). */
 function jobEntry(key: string): Entry | undefined {
   const own = tracker?.byId(key);
@@ -458,7 +539,12 @@ const hover = new HoverButton({
   minSide: () => settings?.minTranslateAll ?? 300,
   canvases: () => canvasOn(),
   hovered: (e) => {
-    if (e.el instanceof HTMLCanvasElement && !e.box) placeOnPage(e, e.el);
+    if (!(e.el instanceof HTMLCanvasElement)) return;
+    // the page it shows has a job running: the chip shows its progress, not Translate
+    const shows = canvasWatch.last(e.el);
+    const job = !e.state && !e.result ? canvasJobFor(shows) : undefined;
+    if (job && shows) showCanvasJob(e.el, shows, job[0], job[1]);
+    else if (!e.box) placeOnPage(e, e.el);
   },
   view: (e) => chipView(
     e.state, hasNotesFor(e.el) ? e.result!.blocks.filter((b) => !b.deleted).length : null, e.hidden,
@@ -516,6 +602,9 @@ function applyHover(): void {
 
 function setBadge(e: Entry, state: BadgeState): void {
   const { tracker } = ensure();
+  // the same job state again (job checks repeat it): the badge already shows it; redrawing would replace the chip
+  // under the pointer, and a click landing just then would be lost
+  if (e.badge && e.state && JSON.stringify(e.state) === JSON.stringify(state)) return;
   if (hover.enabled) {
     // the chip shows the job's state; once done, "✓ n notes" from the result
     e.state = state.kind === "done" || state.kind === "none" ? null : state;
@@ -609,22 +698,36 @@ async function translateCanvas(
 ): Promise<void> {
   setBadge(e, { kind: "fetching" });
   try {
-    const got = await pictureForJob(canvas, hideLayer);
+    const got = await pictureForJob(canvas);
     if ("error" in got) {
       setBadge(e, { kind: "failed", message: got.error });
       return;
     }
     const { page, bytes } = got;
+    canvasWatch.remember(canvas, page);
+    const running = canvasJobFor(page);
+    if (running) {
+      // this page is already being translated (a job started before the reader flipped away and back): show it
+      diag(`  ${canvasLabel(canvas)}: ${shortId(page.id)} already has a job (${running[1].state.kind}): showing it, not queuing another`);
+      showCanvasJob(canvas, page, running[0], running[1]);
+      return;
+    }
     e.box = page.box;
     e.src = page.id;
-    canvasWatch.remember(canvas, page);
-    jobUrls.set(e.key, page.id);
-    jobPages.set(e.key, page);
+    // the job's own key: its messages find this entry while the canvas shows its page, and nothing once it doesn't
+    const key = `${e.key}-p${++canvasJobSeq}`;
+    ensure().tracker.alias(e, key);
+    canvasJobs.set(key, { canvas, page, state: { kind: "fetching" } });
+    jobUrls.set(key, page.id);
+    jobPages.set(key, page);
     await rememberCanvasSite();
     const reply = await send("image/translate", {
-      key: e.key, srcUrl: page.id, pageUrl: location.href, pageTitle: document.title, force, bytes, choices, priority, languages,
+      key, srcUrl: page.id, pageUrl: location.href, pageTitle: document.title, force, bytes, choices, priority, languages,
     });
-    if (!reply.ok) setBadge(e, { kind: "failed", message: reply.message });
+    if (!reply.ok) {
+      canvasJobs.delete(key);
+      setBadge(e, { kind: "failed", message: reply.message });
+    }
   } catch (err) {
     setBadge(e, { kind: "failed", message: `Couldn't read the canvas (${(err as Error).message}).` });
   }
@@ -696,7 +799,7 @@ async function translateHere(): Promise<void> {
   if (here) {
     const { tracker: t } = ensure();
     const e = t.track(here);
-    if (hasNotesFor(here) || (e.state && JOB_ACTIVE.includes(e.state.kind))) return;
+    if (hasNotesFor(here) || (here instanceof HTMLCanvasElement ? canvasBusy(here) : !!e.state && JOB_ACTIVE.includes(e.state.kind))) return;
     await translate(e);
     return;
   }
@@ -771,7 +874,7 @@ async function menuAction(action: MenuAction, img: Picture): Promise<void> {
       return restoreNotes(e);
     case "prioritize":
     case "cancel": {
-      const reply = await send("job/action", { key: e.key, action });
+      const reply = await send("job/action", { key: activeKey(e), action });
       if (!reply.ok) setBadge(e, { kind: "failed", message: reply.message });
       return;
     }
@@ -899,29 +1002,47 @@ const handlers: Handlers = {
   // while off, pages stay untouched: jobs still finish and save, their notes show when switched on again
   "job/badge": ({ key, badge }) => {
     const ended = badge.kind === "failed" || badge.kind === "none";
+    const job = canvasJobs.get(key);
+    if (job) {
+      // a canvas page's job: its badge shows only while its page is on screen (its key finds the entry only then)
+      job.state = badge;
+      if (ended) canvasJobs.delete(key);
+    }
     if (on()) {
       cards?.status(key, badge);
       // a job that ended needs no new element; any other state follows the picture to a replacement element
-      const e = ended ? tracker?.byId(key) : jobEntry(key);
+      const e = ended || job ? tracker?.byId(key) : jobEntry(key);
       if (e) setBadge(e, badge);
     }
     if (ended) jobUrls.delete(key);
   },
   "job/result": ({ key, result }) => {
-    const e = on() ? jobEntry(key) : undefined;
+    const job = canvasJobs.get(key);
+    canvasJobs.delete(key);
+    const e = on() ? (job ? tracker?.byId(key) : jobEntry(key)) : undefined;
     const url = jobUrls.get(key);
     const page = jobPages.get(key);
     jobUrls.delete(key);
     jobPages.delete(key);
     if (!on()) return;
-    if (e && page && e.el instanceof HTMLCanvasElement) {
-      // the reader flipped the page while the job ran: the notes wait for that page to come back
-      const now = canvasWatch.last(e.el);
-      if (now && !samePage(now, page)) {
-        autoShow.rememberUrl(page.id, result);
-        tracker!.onSwap(e);
+    if (job && page) {
+      // a canvas page's notes belong to the page: shown on the canvas that shows it now, if one does, and kept for
+      // whenever it's shown again. The page on screen otherwise (the reader flipped while the job ran) keeps its own.
+      autoShow.rememberUrl(page.id, result);
+      const showing = (c: HTMLCanvasElement) => isShown(c) && samePage(canvasWatch.last(c) ?? page, page);
+      const target = e?.el instanceof HTMLCanvasElement && showing(e.el)
+        ? e.el : Array.from(document.querySelectorAll("canvas")).find((c) => canvasWatch.last(c) && showing(c));
+      tracker?.unalias(key);
+      if (!target) {
+        diag(`${shortId(page.id)}: translated; not on screen now: its notes show when it comes back`);
         return;
       }
+      const shown = { ...page, ...(canvasWatch.last(target) ?? {}) }; // where the page is in that canvas now
+      showResult(target, result, shown);
+      const t = tracker!.get(target)!;
+      rememberResult(t, result);
+      setBadge(t, { kind: "done", notes: result.blocks.filter((b) => !b.deleted).length });
+      return;
     }
     if (!e) {
       // no element shows the picture right now: one that shows it later gets the notes (auto-show)
