@@ -48,7 +48,11 @@ export function smallCopy(source: CanvasImageSource, sx: number, sy: number, sw:
  * don't move the box, and the fingerprint bits they touch are marked to leave out.
  */
 export function analyzePage(source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, masks: Masks = []): PageInfo {
-  const { data, w, h } = smallCopy(source, sx, sy, sw, sh);
+  return analyzeSmall(smallCopy(source, sx, sy, sw, sh), masks);
+}
+
+/** analyzePage on a small copy already made (one copy can serve it and fingerprintIn: see fingerprintSmall). */
+export function analyzeSmall({ data, w, h }: { data: Uint8ClampedArray; w: number; h: number }, masks: Masks = []): PageInfo {
   let opaque = false;
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] > 0) {
@@ -59,6 +63,25 @@ export function analyzePage(source: CanvasImageSource, sx: number, sy: number, s
   const box = pageBox(data, w, h, masks);
   const ignore = maskedBits(box, masks);
   return { box, hash: dhash256(grayGrid(data, w, h, box)), blank: !opaque, ...(ignore ? { ignore } : {}) };
+}
+
+/**
+ * The fingerprint of an area within a box already known (the page a canvas showed at its last look), instead of
+ * finding the page's box afresh: in a screen capture, the reader's own toolbar or menu over the canvas's edges would
+ * otherwise move the box and change the whole fingerprint. masks as in analyzePage.
+ */
+export function fingerprintIn(
+  source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, box: Box, masks: Masks = [],
+): { hash: string; ignore?: string } {
+  return fingerprintSmall(smallCopy(source, sx, sy, sw, sh), box, masks);
+}
+
+/** fingerprintIn on a small copy already made. */
+export function fingerprintSmall(
+  { data, w, h }: { data: Uint8ClampedArray; w: number; h: number }, box: Box, masks: Masks = [],
+): { hash: string; ignore?: string } {
+  const ignore = maskedBits(box, masks);
+  return { hash: dhash256(grayGrid(data, w, h, box)), ...(ignore ? { ignore } : {}) };
 }
 
 /**

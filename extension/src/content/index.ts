@@ -19,7 +19,7 @@ import { AutoShow } from "./autoshow";
 import {
   CanvasWatch, canvasAtPoint, isShown, isStill, pageNow, setOwnLayer, readsFast, pictureForJob, visibleCanvases, type CanvasPage,
 } from "./canvas";
-import { noteContextClick, probe } from "./canvas-probe"; // diagnostics (settings → Advanced): the Canvas test
+import { noteContextClick, probe, trackPointerForProbe } from "./canvas-probe"; // diagnostics (settings → Advanced): the Canvas test
 import { canvasLabel, diag, setDiagnostics, shortId } from "./diag"; // diagnostics: the canvas page-flip log
 import { renderBadge, renderToast } from "./badge";
 import { createLayer, type Layer } from "./layer";
@@ -336,12 +336,18 @@ function stop(): void {
 // Each new copy announces itself; an older copy that hears it removes everything it added and goes quiet.
 const RELOADED = "manga-notes:reloaded";
 let retired = false;
+// The page-wide listeners this copy keeps for the page's whole life (pointer, right-click, theme): all removed at once
+// when a newer copy takes over, so copies left by updates don't pile up listeners in a long-open tab.
+const pageListeners = new AbortController();
+const forPage = { capture: true, passive: true, signal: pageListeners.signal };
 document.dispatchEvent(new CustomEvent(RELOADED));
 document.addEventListener(RELOADED, () => {
   retired = true;
   stop();
   settings = null; // on() is false from now on: menus, messages and listeners do nothing
+  pageListeners.abort();
 }, { once: true });
+trackPointerForProbe(pageListeners.signal); // diagnostics: where the Canvas test's countdown should look
 
 getSettings().then((s) => {
   if (retired) return;
@@ -351,7 +357,7 @@ getSettings().then((s) => {
 });
 
 // "Follow the system": the system switching between light and dark restyles the notes too
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyDisplay());
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyDisplay(), { signal: pageListeners.signal });
 
 onSettingsChanged((changes) => {
   if (!settings || retired) return;
@@ -419,14 +425,14 @@ document.addEventListener("contextmenu", (ev) => {
   } catch {
     // never let diagnostics disturb the menu
   }
-}, { capture: true, passive: true });
+}, forPage);
 
 // Chrome: the right-button press comes before the menu opens; report what's under it so the menu shows its items.
 if (__BROWSER__ === "chrome") {
   document.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 2) return;
     send("menu/state", menuInfo(pictureAt(ev))).catch(() => undefined);
-  }, { capture: true, passive: true });
+  }, forPage);
 }
 
 function menuState(img: Picture): MenuState {
@@ -542,6 +548,11 @@ const hover = new HoverButton({
     if (!(e.el instanceof HTMLCanvasElement)) return;
     // the page it shows has a job running: the chip shows its progress, not Translate
     const shows = canvasWatch.last(e.el);
+    if (e.state && (e.state.kind === "queued" || e.state.kind === "running") && !canvasJobFor(shows)) {
+      // a job state with no job behind it any more (a message lost on the way): not shown as if it still ran
+      setBadge(e, { kind: "none" });
+      return;
+    }
     const job = !e.state && !e.result ? canvasJobFor(shows) : undefined;
     if (job && shows) showCanvasJob(e.el, shows, job[0], job[1]);
     else if (!e.box) placeOnPage(e, e.el);
@@ -698,7 +709,7 @@ async function translateCanvas(
 ): Promise<void> {
   setBadge(e, { kind: "fetching" });
   try {
-    const got = await pictureForJob(canvas);
+    const got = await pictureForJob(canvas, canvasWatch.last(canvas));
     if ("error" in got) {
       setBadge(e, { kind: "failed", message: got.error });
       return;
@@ -779,10 +790,10 @@ document.addEventListener("pointermove", (ev) => {
   pointer.x = ev.clientX;
   pointer.y = ev.clientY;
   pointer.inside = true;
-}, { capture: true, passive: true });
+}, forPage);
 document.addEventListener("mouseout", (ev) => {
   if (!ev.relatedTarget) pointer.inside = false; // the pointer left this frame's window
-}, { capture: true, passive: true });
+}, forPage);
 
 /** The image (big enough, like the hover button's) or canvas page under a point; cover layers don't hide them. */
 function pictureUnder(x: number, y: number): Picture | null {
@@ -1014,9 +1025,14 @@ const handlers: Handlers = {
       const e = ended || job ? tracker?.byId(key) : jobEntry(key);
       if (e) setBadge(e, badge);
     }
-    if (ended) jobUrls.delete(key);
+    if (ended) {
+      // a job that failed or was refused, removed or cancelled: nothing of it is needed any more
+      jobUrls.delete(key);
+      jobPages.delete(key);
+      snipCrops.delete(key);
+    }
   },
-  "job/result": ({ key, result }) => {
+  "job/result": async ({ key, result }) => {
     const job = canvasJobs.get(key);
     canvasJobs.delete(key);
     const e = on() ? (job ? tracker?.byId(key) : jobEntry(key)) : undefined;
@@ -1029,10 +1045,22 @@ const handlers: Handlers = {
       // a canvas page's notes belong to the page: shown on the canvas that shows it now, if one does, and kept for
       // whenever it's shown again. The page on screen otherwise (the reader flipped while the job ran) keeps its own.
       autoShow.rememberUrl(page.id, result);
-      const showing = (c: HTMLCanvasElement) => isShown(c) && samePage(canvasWatch.last(c) ?? page, page);
-      const target = e?.el instanceof HTMLCanvasElement && showing(e.el)
-        ? e.el : Array.from(document.querySelectorAll("canvas")).find((c) => canvasWatch.last(c) && showing(c));
       tracker?.unalias(key);
+      const showing = (c: HTMLCanvasElement) => isShown(c) && samePage(canvasWatch.last(c) ?? page, page);
+      let target = e?.el instanceof HTMLCanvasElement && showing(e.el)
+        ? e.el : Array.from(document.querySelectorAll("canvas")).find((c) => canvasWatch.last(c) && showing(c));
+      if (!target && e?.el instanceof HTMLCanvasElement && isShown(e.el)) {
+        // the canvas that showed the job's progress may still show its page (its last look can be out of date): one
+        // fresh look before the notes wait for the page to come back
+        const now = await pageNow(e.el, page);
+        if (!("error" in now) && samePage(now, page)) {
+          canvasWatch.remember(e.el, now);
+          target = e.el;
+        }
+      }
+      // the canvas that showed this job's progress: cleared unless its notes go there now (else it would keep
+      // showing "Fetching image…", "OCR…" or "Translating…" for a job that's over)
+      if (e && e.el !== target && e.state && JOB_ACTIVE.includes(e.state.kind)) setBadge(e, { kind: "none" });
       if (!target) {
         diag(`${shortId(page.id)}: translated; not on screen now: its notes show when it comes back`);
         return;

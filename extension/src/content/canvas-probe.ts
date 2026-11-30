@@ -169,8 +169,17 @@ export async function probe(
 }
 
 const COUNTDOWN_S = 6;
-let pointer = { x: -1, y: -1, at: 0 };
-document.addEventListener("pointermove", (ev) => (pointer = { x: ev.clientX, y: ev.clientY, at: Date.now() }), { capture: true, passive: true });
+const pointer = { x: -1, y: -1, at: 0 };
+
+/** Where the pointer is (the Canvas test looks there after its countdown): one object updated in place, no garbage
+ * per move; the listener goes when signal aborts (a newer copy of the script took over). */
+export function trackPointerForProbe(signal: AbortSignal): void {
+  document.addEventListener("pointermove", (ev) => {
+    pointer.x = ev.clientX;
+    pointer.y = ev.clientY;
+    pointer.at = Date.now();
+  }, { capture: true, passive: true, signal });
+}
 
 /** An element named briefly: tag, id and first class. */
 function describe(el: Element | null): string {

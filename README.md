@@ -149,6 +149,15 @@ This creates `extension/dist/firefox/` and `extension/dist/chrome/`. Load the on
 - **Chrome:** open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and pick the
   `extension/dist/chrome/` folder.
 
+### Updating
+
+1. Download the new release's **Source code (zip)**, extract it, and copy what's inside its folder over your Manga
+   Notes folder, replacing files when asked. Your notes (`backend/data`), models (`backend/models`) and setup
+   (`backend/.venv`) stay as they are. Run the backend's setup again only if the release notes say so.
+2. Load the new extension zip the same way as before. In Chrome, extract it over the folder you loaded and press the
+   reload button on Manga Notes in `chrome://extensions`.
+3. Restart the backend, and refresh the tabs you had open.
+
 ## First run
 
 1. **Start your LLM server** and load a model.
@@ -175,6 +184,14 @@ button that doesn't go away: reload the page (F5). Nothing is lost: translated p
 come back after the reload (with **Auto-show saved notes** on, the default). Refresh open tabs after you update or
 reload the extension too: a tab that was open before keeps the old version until it's reloaded.
 
+**Online readers: wait for "Fetching image" before turning the page.** Some readers draw their pages in a way Chrome
+lets Manga Notes see only through a screenshot. Then "Fetching image" is the moment the page is captured, which can
+take up to a second. If the page was turned during it and the screenshot caught it half-turned, Manga Notes doesn't
+translate it and asks you to translate the page again once it's shown. Once the badge shows Queued or Running, the
+page has been read: turn pages, queue the next ones and come back as you like. Firefox can usually read these pages
+directly, so there the moment is too short to notice. Canvas pages translated in one browser may not be found in the
+other, since each reads them differently.
+
 ## Settings
 
 Almost everything is set in the extension's settings page and saved by the extension or the backend. A few things
@@ -184,10 +201,14 @@ for tinkerers:
   image to an LLM that accepts images (off by default).
 - **LLM profiles** hold sampling settings per model family, in `backend/llm_profiles.toml`; a preset picks one.
 - The text detectors are trained on comics. For ordinary text, the snipping tool with the Text preset works better.
+- **Advanced → Diagnostics** helps when a site misbehaves: the Canvas test, and a log in the browser console of what
+  Manga Notes sees on online readers. Off by default.
 
 For advanced setups, the backend also reads an optional `backend/config.toml`, which you write yourself. It can
 change the backend's address and port, the extension ids it accepts, the models and data folders, the device
-(`device = "cpu"`) and the LLM timeout. Without it, the defaults are used.
+(`device = "cpu"`) and the LLM timeout. Without it, the defaults are used. The backend listens only on this computer
+(`127.0.0.1`) by default; if you change its address so other devices can reach it, the token and your pages travel
+over plain HTTP on that network, so do that only on a network you trust.
 
 ## Command line
 

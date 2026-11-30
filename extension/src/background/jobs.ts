@@ -13,7 +13,7 @@ import { getSettings, normalizeUrl } from "../shared/settings";
 import { BackendError, call } from "./backend";
 import { refreshIcon, setTabBadge } from "./icon";
 import { FetchError, fetchImage, fromBase64, thumbnail } from "./image";
-import { getSession, setSession, updateSession } from "./session";
+import { capJobEntries, getSession, setSession, updateSession } from "./session";
 import { checkSoon, checkStatus, isOffline, lastStatus, onStatus } from "./status";
 
 const STORE = "trackedJobs";
@@ -188,8 +188,12 @@ export async function translate(src: Source, resubmits = 0): Promise<Reply> {
     });
     await updateSession("mine", (mine) => {
       mine[jobId] = { tabId: src.tabId, frameId: src.frameId, key: src.key, title: src.pageTitle };
+      capJobEntries(mine);
     });
-    if (thumb) await updateSession("thumbs", (thumbs) => void (thumbs[jobId] = thumb));
+    if (thumb) await updateSession("thumbs", (thumbs) => {
+      thumbs[jobId] = thumb;
+      capJobEntries(thumbs);
+    });
     badge(src, { kind: "queued", position: position(jobId) });
     return { ok: true };
   } catch (e) {
@@ -208,6 +212,7 @@ export async function follow(job: Job, t: { key: string; tabId: number; frameId:
   await track({ jobId: job.id, key: t.key, tabId: t.tabId, frameId: t.frameId, imageUrl: null, pageUrl: "", pageTitle: t.pageTitle, resubmits: 0, kind: job.kind as JobKind });
   await updateSession("mine", (mine) => {
     mine[job.id] = { tabId: t.tabId, frameId: t.frameId, key: t.key, title: t.pageTitle };
+    capJobEntries(mine);
   });
   badge(t, { kind: "queued", position: position(job.id) });
 }

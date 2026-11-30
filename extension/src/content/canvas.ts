@@ -150,7 +150,9 @@ export function readsFast(canvas: HTMLCanvasElement): boolean {
   return methods.get(canvas) === "read";
 }
 
-async function captureOf(canvas: HTMLCanvasElement, full: boolean): Promise<{ info: PageInfo; png?: string } | { error: string }> {
+async function captureOf(
+  canvas: HTMLCanvasElement, full: boolean, known?: CanvasPage,
+): Promise<{ info: PageInfo; png?: string } | { error: string }> {
   if (window !== window.top) return { error: "This reader's canvas is inside a frame and doesn't let Manga Notes read it." };
   if (!isShown(canvas)) return { error: "The canvas is hidden right now." };
   const { rect, view, whole } = onScreen(canvas);
@@ -166,7 +168,9 @@ async function captureOf(canvas: HTMLCanvasElement, full: boolean): Promise<{ in
     Math.max(0, (r.left - MASK_PAD - area.x) / area.w), Math.max(0, (r.top - MASK_PAD - area.y) / area.h),
     Math.min(1, (r.right + MASK_PAD - area.x) / area.w), Math.min(1, (r.bottom + MASK_PAD - area.y) / area.h),
   ]);
-  const hide = full && mine.length ? ownLayer : null;
+  // a capture for translating always hides our layer: a chip that appeared a moment ago (Fetching image…) may not be
+  // placed yet when overlaps are checked, and would then be read and translated as part of the page
+  const hide = full ? ownLayer : null;
   if (hide) {
     const { waitMs } = await send("canvas/capture-wait", {}).catch(() => ({ waitMs: 0 }));
     if (waitMs) await new Promise((resolve) => window.setTimeout(resolve, waitMs));
@@ -179,6 +183,10 @@ async function captureOf(canvas: HTMLCanvasElement, full: boolean): Promise<{ in
       windowWidth: innerWidth, // what a screen capture spans (scrollbar included): its scale
       dpr: devicePixelRatio, ratio: rect.width ? canvas.width / rect.width : 1, natural: { w: canvas.width, h: canvas.height }, full,
       ...(masks.length ? { masks } : {}),
+      // what it showed at its last look: compared inside its box, so the reader's own toolbar doesn't count
+      ...(known && !known.blank
+        ? { known: { box: known.box, hash: known.hash, w: known.w, h: known.h, ...(known.ignore ? { ignore: known.ignore } : {}) } }
+        : {}),
     });
   } finally {
     if (hide) await hide.hide(false);
@@ -200,10 +208,13 @@ export function setOwnLayer(layer: OwnLayer): void {
   ownLayer = layer;
 }
 
-/** The page the canvas shows now (for lookups and page-flip checks), or why it can't be had. */
-export async function pageNow(canvas: HTMLCanvasElement): Promise<CanvasPage | { error: string }> {
+/**
+ * The page the canvas shows now (for lookups and page-flip checks), or why it can't be had. known: the page it showed
+ * at its last look; a screen capture that still shows it keeps its box and fingerprint (see captureOf).
+ */
+export async function pageNow(canvas: HTMLCanvasElement, known?: CanvasPage): Promise<CanvasPage | { error: string }> {
   if (!canvas.width || !canvas.height) return { error: "The canvas is empty." };
-  const got = (await read(canvas, false)) ?? (await captureOf(canvas, false));
+  const got = (await read(canvas, false)) ?? (await captureOf(canvas, false, known));
   return "error" in got ? got : pageOf(canvas, got.info);
 }
 
@@ -212,22 +223,55 @@ export async function pageNow(canvas: HTMLCanvasElement): Promise<CanvasPage | {
  * it's taken (captureOf), so they never appear in it, as in the page-flip looks' captures.
  */
 export async function pictureForJob(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLCanvasElement, known?: CanvasPage,
 ): Promise<{ page: CanvasPage; bytes: { base64: string; type: string } } | { error: string }> {
   if (!canvas.width || !canvas.height) return { error: "The canvas is empty." };
   if (!isShown(canvas)) return { error: "This canvas is hidden right now (the reader shows another one)." };
   let got: { info: PageInfo; png?: string } | { error: string } | null = await read(canvas, true);
+  let captured = false;
   if (!got) {
     // a canvas looks read directly but that took a capture here: the job's fingerprint would come from another
     // reading than the looks' (it may not match them later). Worth knowing when a reader misbehaves.
     if (readBefore.has(canvas)) diag(`  ${canvasLabel(canvas)}: the full read for translating failed: translating a screen capture instead`);
-    got = await captureOf(canvas, true);
+    got = await captureOf(canvas, true, known); // the page on screen keeps the identity its looks gave it
+    captured = true;
   }
   if ("error" in got) return got;
   if (!got.png) return { error: "Couldn't get the canvas's picture." };
   const page = pageOf(canvas, got.info);
   if (page.blank) return { error: "This canvas shows no page right now (it's one plain colour)." };
+  if (captured && !(await capturedCleanly(canvas, page, known))) return { error: TURNING };
   return { page, bytes: { base64: got.png, type: "image/png" } };
+}
+
+const TURNING = "The page was turning while it was read. Translate it again once it's shown.";
+const SETTLE_CHECK_MAX_MS = 3000; // how long the check below waits for the page to settle, at most
+
+/**
+ * The capture a translation took can be of a page caught half-turned: a capture shows whatever is on screen at that
+ * moment, and takes up to a second (Chrome allows two a second; the page-flip looks use them too). Decided by
+ * comparing pictures, never by timing: it's clean when it shows the page the canvas showed before (the last look:
+ * the page in front of you when you pressed Translate) or the page it settles on now (looked at until two looks in a
+ * row agree). Only a capture that is neither page is refused. When it matches the page before, as when you wait for
+ * "Fetching image", there's no extra capture at all.
+ */
+async function capturedCleanly(canvas: HTMLCanvasElement, page: CanvasPage, before?: CanvasPage): Promise<boolean> {
+  if (before && !before.blank && samePage(page, before)) return true;
+  const until = Date.now() + SETTLE_CHECK_MAX_MS;
+  let previous: CanvasPage | null = null;
+  while (Date.now() < until) {
+    const now = await pageNow(canvas, page); // compared against the capture, so the reader's toolbar doesn't count
+    if ("error" in now) break;
+    if (previous && samePage(previous, now)) {
+      const clean = samePage(now, page);
+      diag(`  ${canvasLabel(canvas)}: translating: the page settled on ${shortId(now.id)}; the capture ${clean ? "shows it" : "showed neither it nor the page before: not translated"}`);
+      return clean;
+    }
+    previous = now;
+  }
+  // never settled (or couldn't be looked at): the capture shows neither the page before nor a settled one
+  diag(`  ${canvasLabel(canvas)}: translating: the page didn't settle within ${SETTLE_CHECK_MAX_MS} ms: not translated`);
+  return false;
 }
 
 /**
@@ -259,10 +303,11 @@ export function bigCanvas(c: HTMLCanvasElement, min: number): boolean {
  */
 export function canvasAtPoint(x: number, y: number, min: number, stack?: Element[]): HTMLCanvasElement | null {
   // stack: elementsFromPoint(x, y), when the caller already has it (the hover button asks on every pointer frame)
+  if (!CANVASES.length) return null; // most pages have none: no hit test, no search
   for (const el of stack ?? document.elementsFromPoint(x, y)) if (el instanceof HTMLCanvasElement && bigCanvas(el, min)) return el;
   let best: HTMLCanvasElement | null = null;
   let bestArea = Number.POSITIVE_INFINITY;
-  for (const c of Array.from(document.querySelectorAll("canvas"))) {
+  for (const c of Array.from(CANVASES)) {
     if (!bigCanvas(c, min)) continue;
     const r = c.getBoundingClientRect();
     if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
@@ -277,17 +322,24 @@ export function canvasAtPoint(x: number, y: number, min: number, stack?: Element
 
 /** Big canvases with a visible part, largest visible area first. */
 export function visibleCanvases(min: number): HTMLCanvasElement[] {
+  if (!CANVASES.length) return [];
   const v = viewport();
-  return Array.from(document.querySelectorAll("canvas"))
-    .filter((c) => bigCanvas(c, min) && isShown(c))
+  return Array.from(CANVASES)
+    .filter((c) => bigCanvas(c, min))
     .map((c) => {
       const r = c.getBoundingClientRect();
       return { c, area: Math.max(0, Math.min(v.w, r.right) - Math.max(0, r.left)) * Math.max(0, Math.min(v.h, r.bottom) - Math.max(0, r.top)) };
     })
-    .filter((x) => x.area > 0)
+    .filter((x) => x.area > 0 && isShown(x.c)) // the style check (it walks the parents) only for canvases on screen
     .sort((a, b) => b.area - a.area)
     .map((x) => x.c);
 }
+
+/**
+ * The page's canvases, kept up to date by the browser: "any canvas?" is a length check, not a walk through the whole
+ * page (the page-flip watch asks on every input, wheel ticks included; most pages have no canvas at all).
+ */
+const CANVASES = document.getElementsByTagName("canvas");
 
 // ------------------------------------------------------------ page flips
 
@@ -364,7 +416,7 @@ export class CanvasWatch {
   private readonly lookedAt = new WeakMap<HTMLCanvasElement, number>();
   private readonly onInput = (ev: Event) => {
     // nothing to do on a page without canvases (most of the web): no timers, no observer
-    if (!document.querySelector("canvas")) return;
+    if (!CANVASES.length) return;
     // typing in a field (a search box, a login form) never turns a page; which key it was is never read
     if (ev.type === "keyup" && isEditable(ev.target)) return;
     if (diagOn() && Date.now() - this.lastInput > 200) diag(`input (${ev.type})`); // not every wheel tick
@@ -523,7 +575,7 @@ export class CanvasWatch {
         if (!blankCaptures && methods.get(canvas) === "capture" && this.seen.get(canvas)?.blank) continue;
         this.lookedAt.set(canvas, Date.now());
         const started = performance.now();
-        const page = await pageNow(canvas);
+        const page = await pageNow(canvas, this.seen.get(canvas));
         if ("error" in page) {
           diag(`  ${canvasLabel(canvas)}: can't read (${page.error})`);
           continue;

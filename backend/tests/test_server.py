@@ -145,6 +145,43 @@ def test_token_required(data_dir):
         assert client.get("/status").status_code == 200
         assert client.get("/status", headers={"Authorization": "Bearer wrong"}).status_code == 401
         assert client.get("/status", headers={"Authorization": ""}).status_code == 401
+        # no API description pages: they'd be the only ones open without the token
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert client.get(path, headers={"Authorization": ""}).status_code == 404, path
+
+
+def test_uploaded_images_stay_in_memory(data_dir, monkeypatch):
+    """Image bytes never go to disk: an upload well over Starlette's usual 1 MB in-memory limit isn't moved to a
+    temporary file."""
+    import starlette.formparsers as fp
+
+    files = []
+
+    class Watched(fp.SpooledTemporaryFile):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            files.append(self)
+
+    monkeypatch.setattr(fp, "SpooledTemporaryFile", Watched)
+    client, fake = make_client(data_dir)
+    big = b"page" * (3 * 2**20 // 4)  # 3 MB
+    with client:
+        wait(client, submit(client, big, "https://site/big.jpg")["job"]["id"])
+    assert files and not any(f._rolled for f in files), "the upload was written to a temporary file"
+    assert fake.ran == [big]
+
+
+def test_uploads_over_the_limit_are_refused_unread(data_dir, monkeypatch):
+    import app.server as server
+
+    monkeypatch.setattr(server, "MAX_UPLOAD_BYTES", 2048)
+    client, fake = make_client(data_dir)
+    with client:
+        r = client.post("/jobs", files={"image": ("p.jpg", b"x" * 4096)}, data={"meta": json.dumps({"image_url": "https://s/a.jpg"})})
+        assert r.status_code == 413
+        ok = submit(client, b"small", "https://s/b.jpg")  # under the limit: as before
+        wait(client, ok["job"]["id"])
+    assert fake.ran == [b"small"]
 
 
 def test_jobs_run_first_come_first_served(data_dir):

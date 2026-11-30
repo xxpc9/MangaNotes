@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Manga Notes",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Translates manga pages with a local backend and shows the text as notes over the image.",
   "permissions": ["storage", "unlimitedStorage", "tabs", "activeTab", "alarms", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
