@@ -1,6 +1,7 @@
 // Options → Languages: From / Into for new jobs (the same settings as the popup's), and the list the dropdowns show,
 // each language with its own notes. Edits save when a field loses focus.
 import browser from "webextension-polyfill";
+import { t } from "../i18n/index.ts";
 import { send } from "../shared/messages";
 import { AUTO, cleanLanguages, languageOptions, type Language } from "../shared/languages";
 import { getSettings, saveSettings, type Settings } from "../shared/settings";
@@ -15,8 +16,8 @@ function fill(select: HTMLSelectElement, first: [string, string], options: [stri
 }
 
 function renderPicks(s: Settings): void {
-  fill($("lang-source"), [AUTO, "Auto: the LLM tells the language from the text"], languageOptions(s.languages, s.nextSource), s.nextSource || AUTO);
-  fill($("lang-target"), ["", `Backend default (${defaultTarget || "English"})`], languageOptions(s.languages, s.nextTarget), s.nextTarget);
+  fill($("lang-source"), [AUTO, t("opt.autoLong")], languageOptions(s.languages, s.nextSource), s.nextSource || AUTO);
+  fill($("lang-target"), ["", t("lang.backendDefault", { language: defaultTarget || "English" })], languageOptions(s.languages, s.nextTarget), s.nextTarget);
 }
 
 function flash(text: string): void {
@@ -35,7 +36,7 @@ function readList(): Language[] {
 
 async function saveList(list: Language[]): Promise<void> {
   await saveSettings({ languages: cleanLanguages(list) });
-  flash("Saved");
+  flash(t("common.saved"));
 }
 
 function renderList(list: Language[]): void {
@@ -47,19 +48,19 @@ function renderList(list: Language[]): void {
     name.type = "text";
     name.value = l.name;
     name.maxLength = 100;
-    name.placeholder = "Language name";
-    name.setAttribute("aria-label", "Language name");
+    name.placeholder = t("opt.langName");
+    name.setAttribute("aria-label", t("opt.langName"));
     const right = document.createElement("div");
     right.className = "row";
     const notes = document.createElement("textarea");
     notes.rows = 1;
     notes.value = l.notes;
     notes.maxLength = 4000;
-    notes.placeholder = "Notes (optional)";
-    notes.setAttribute("aria-label", `Notes for ${l.name || "this language"}`);
+    notes.placeholder = t("opt.langNotes");
+    notes.setAttribute("aria-label", t("opt.langNotesFor", { name: l.name || t("opt.thisLanguage") }));
     notes.style.flex = "1";
     const remove = document.createElement("button");
-    remove.textContent = "Remove";
+    remove.textContent = t("common.remove");
     remove.addEventListener("click", () => saveList(readList().filter((_, j) => j !== i)));
     right.append(notes, remove);
     for (const field of [name, notes]) field.addEventListener("change", () => saveList(readList()));

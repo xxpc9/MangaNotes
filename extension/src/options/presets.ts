@@ -1,7 +1,8 @@
 // Options → Presets: built-in presets are shown read-only with Duplicate; the user's own can be edited, renamed and
 // deleted. A field left at "Default" follows the built-in preset it's based on; the backend validates every save.
+import { t, type Key } from "../i18n/index.ts";
 import type { PresetInfo } from "../shared/api";
-import { C_MODES, modelLabel } from "../shared/labels";
+import { cModes, modelLabel } from "../shared/labels";
 import { send } from "../shared/messages";
 import { getSettings, saveSettings } from "../shared/settings";
 import { formatField, GROUPS, NONE, NULL, parseField, show, type Context, type FieldDef } from "./preset-fields";
@@ -17,7 +18,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 
 let presets: PresetInfo[] = [];
 let context: Context = {
-  slots: { detectors: [], ocr: [] }, models: [], profiles: [], addons: [], promptVersions: [], label: modelLabel, cModes: C_MODES,
+  slots: { detectors: [], ocr: [] }, models: [], profiles: [], addons: [], promptVersions: [], label: modelLabel, cModes: {},
 };
 let editing: string | null = null;
 
@@ -25,7 +26,7 @@ async function load(): Promise<void> {
   const reply = await send("choices/get", {});
   presets = reply.presets;
   const { slots, models, profiles, addons, promptVersions } = reply;
-  context = { slots, models, profiles, addons, promptVersions, label: modelLabel, cModes: C_MODES };
+  context = { slots, models, profiles, addons, promptVersions, label: modelLabel, cModes: cModes() };
   const list = $("presets-list");
   if (reply.error && !presets.length) {
     list.replaceChildren(el("p", "bad", reply.error));
@@ -44,27 +45,27 @@ function renderList(): void {
   for (const p of presets) {
     const row = table.insertRow();
     const name = row.insertCell();
-    name.append(p.name, el("small", undefined, p.builtin ? "Built-in (read-only)" : `Yours, based on ${presets.find((b) => b.key === p.base)?.name ?? p.base}`));
+    name.append(p.name, el("small", undefined, p.builtin ? t("opt.builtin") : t("opt.yours", { name: presets.find((b) => b.key === p.base)?.name ?? p.base ?? "" })));
     row.insertCell().append(el("small", undefined, summary(p)));
     const actions = row.insertCell();
     actions.style.whiteSpace = "nowrap";
-    const dup = el("button", undefined, "Duplicate");
+    const dup = el("button", undefined, t("opt.duplicate"));
     dup.addEventListener("click", async () => {
       dup.disabled = true;
-      const reply = await send("presets/save", { base: p.key, name: `${p.name} copy` });
+      const reply = await send("presets/save", { base: p.key, name: t("opt.copyName", { name: p.name }) });
       if (!reply.ok) return showError(reply.message);
       await load();
       openEditor(reply.preset.key);
     });
     actions.append(dup);
     if (!p.builtin) {
-      const edit = el("button", undefined, "Edit");
+      const edit = el("button", undefined, t("common.edit"));
       edit.addEventListener("click", () => openEditor(p.key));
-      const del = el("button", undefined, "Delete");
+      const del = el("button", undefined, t("common.delete"));
       del.addEventListener("click", async () => {
         if (del.dataset.confirm !== "1") {
           del.dataset.confirm = "1";
-          del.textContent = "Confirm delete";
+          del.textContent = t("opt.confirmDelete");
           del.classList.add("danger");
           return;
         }
@@ -95,19 +96,19 @@ function showError(message: string): void {
 
 function control(def: FieldDef, baseValue: unknown, value: unknown): HTMLElement {
   const current = formatField(def, value);
-  const defaultLabel = `Default (${show(baseValue)})`;
+  const defaultLabel = t("opt.default", { value: show(baseValue) });
   let input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
   if (def.kind === "select" || def.kind === "bool" || def.kind === "list") {
-    const options: [string, string][] = def.kind === "bool" ? [["on", "On"], ["off", "Off"]] : def.options!(context);
+    const options: [string, string][] = def.kind === "bool" ? [["on", t("common.On")], ["off", t("common.Off")]] : def.options!(context);
     if (current && current !== NULL && current !== NONE && !options.some(([v]) => v === current)) {
-      options.push([current, `${current} (not listed now)`]);
+      options.push([current, t("choice.notListed", { value: current })]);
     }
     input = el("select");
     input.append(new Option(defaultLabel, ""), ...options.map(([v, label]) => new Option(label, v)));
   } else if (def.kind === "textarea" || def.kind === "json") {
     input = el("textarea");
     input.rows = def.kind === "json" ? 4 : 2;
-    input.placeholder = `${defaultLabel}${def.kind === "json" ? ", e.g. {}" : ""}`;
+    input.placeholder = def.kind === "json" ? t("opt.jsonExample", { label: defaultLabel }) : defaultLabel;
   } else {
     input = el("input");
     input.type = def.kind === "number" ? "number" : "text";
@@ -127,18 +128,18 @@ function openEditor(key: string): void {
   const form = $("preset-editor");
   form.hidden = false;
   $("preset-error").hidden = true;
-  $("preset-editor-title").textContent = `Edit "${p.name}"`;
+  $("preset-editor-title").textContent = t("opt.editPresetName", { name: p.name });
   $<HTMLInputElement>("preset-name").value = p.name;
-  $("preset-base").textContent = `Based on ${base?.name ?? p.base}. Fields left at Default follow it.`;
+  $("preset-base").textContent = t("opt.basedOn", { name: base?.name ?? p.base ?? "" });
   const groups = $("preset-groups");
   groups.replaceChildren();
   for (const group of GROUPS) {
     const fieldset = el("fieldset");
-    fieldset.append(el("legend", undefined, group.title));
+    fieldset.append(el("legend", undefined, t(group.title as Key)));
     const grid = el("div", "field");
     for (const def of group.fields) {
-      const label = el("label", undefined, def.label);
-      if (def.hint) label.append(el("small", "hint", def.hint));
+      const label = el("label", undefined, t(def.label as Key));
+      if (def.hint) label.append(el("small", "hint", t(def.hint as Key)));
       grid.append(label, control(def, base?.values[def.key], p.fields[def.key]));
     }
     fieldset.append(grid);
@@ -174,7 +175,7 @@ async function saveEditor(): Promise<void> {
   $("preset-error").hidden = true;
   await load();
   openEditor(reply.preset.key);
-  $("preset-saved").textContent = "Saved";
+  $("preset-saved").textContent = t("common.saved");
   window.setTimeout(() => ($("preset-saved").textContent = ""), 2000);
 }
 

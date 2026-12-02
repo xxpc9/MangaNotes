@@ -1,5 +1,6 @@
 // The one overlay layer. It never goes into the site's layout: a fixed,
 // pointer-transparent host on <html>, shown in the browser's top layer so site headers and modals can't cover it.
+import { textDirection } from "../i18n/index.ts";
 import { LAYER_CSS } from "./styles";
 
 export interface Layer {
@@ -46,6 +47,10 @@ export function createLayer(): Layer {
   const style = document.createElement("style");
   style.textContent = LAYER_CSS;
   const root = document.createElement("div");
+  // the interface language's direction, whatever the site's (an English chip on an Arabic site stays left to right);
+  // note texts take their own direction from their text (styles.ts). No lang here: the notes' original text keeps
+  // the site's, which picks its fonts.
+  root.dir = textDirection();
   shadow.append(style, root);
   document.documentElement.append(host);
   raise(host);

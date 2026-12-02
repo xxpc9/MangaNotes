@@ -1,5 +1,6 @@
 // Extension-side settings in storage.local.
 import browser from "webextension-polyfill";
+import type { UiLanguage } from "../i18n/index.ts";
 import { AUTO, DEFAULT_LANGUAGES, type Language } from "./languages";
 
 export type NotesMode = "hover" | "always" | "off";
@@ -21,6 +22,7 @@ export interface Settings {
   noteSize: NoteSize;
   noteOpacity: number; // the note box's background, NOTE_OPACITY_MIN–100 (%); its text stays solid
   notePosition: NotePosition;
+  uiLanguage: UiLanguage; // the extension's own language (settings → Display); "auto" follows the browser's
   theme: Theme; // the extension's own look (popup, settings, notes): follow the system, or always light/dark
   popupWidth: PopupWidth; // the toolbar popup's width (settings page only: set once)
   nextPreset: string; // for new jobs; "" = the backend's default preset
@@ -56,6 +58,7 @@ export const DEFAULTS: Settings = {
   noteSize: "M",
   noteOpacity: 100,
   notePosition: "auto",
+  uiLanguage: "auto",
   theme: "system",
   popupWidth: "compact",
   nextPreset: "",
@@ -125,6 +128,14 @@ export function noteOpacity(value: unknown): number {
 export async function getSettings(): Promise<Settings> {
   const stored = await browser.storage.local.get(Object.keys(DEFAULTS));
   return { ...DEFAULTS, ...(stored as Partial<Settings>) };
+}
+
+/** The settings and some other stored values (e.g. the interface language's texts), in one storage read. */
+export async function getSettingsWith(extra: string[]): Promise<[Settings, Record<string, unknown>]> {
+  const stored = await browser.storage.local.get([...Object.keys(DEFAULTS), ...extra]);
+  const values = Object.fromEntries(extra.map((key) => [key, stored[key]]));
+  for (const key of extra) delete stored[key];
+  return [{ ...DEFAULTS, ...(stored as Partial<Settings>) }, values];
 }
 
 export async function saveSettings(changes: Partial<Settings>): Promise<void> {

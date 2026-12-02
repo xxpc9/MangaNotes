@@ -1,21 +1,28 @@
 // Names people see for the backend's models and choices (popup's Next jobs, the job panel). A model the backend
 // lists that isn't here shows as its own name.
-export const MODEL_LABELS: Record<string, string> = {
-  ctbd: "ctbd: text and bubbles (finds the most)",
-  ctd: "ctd: comic-text-detector",
-  magi: "magi: slower; orders panels itself",
-  none: "None: the whole snip is one block (for ordinary text)",
-  nar_small: "nar-small: fast manga OCR",
+import { t, type PageKey } from "../i18n/index.ts";
+
+const MODEL_LABELS: Record<string, PageKey | string> = {
+  ctbd: "model.ctbd",
+  ctd: "model.ctd",
+  magi: "model.magi",
+  none: "model.none",
+  nar_small: "model.nar_small",
   hayai: "Hayai",
-  paddleocr_vl_manga: "PaddleOCR-VL for manga",
+  paddleocr_vl_manga: "model.paddleocr_vl_manga",
   paddleocr_vl: "PaddleOCR-VL 1.6",
-  ppocr: "PP-OCRv6 medium: small, also on CPU",
-  qwen3_vl_2b: "Qwen3-VL 2B: many languages, larger",
-  mineru_pro: "MinerU2.5-Pro: document OCR",
+  ppocr: "model.ppocr",
+  qwen3_vl_2b: "model.qwen3_vl_2b",
+  mineru_pro: "model.mineru_pro",
 };
 
-export const C_MODES: Record<string, string> = { on_disagreement: "Where A and B disagree", always: "Every note" };
+/** What OCR C reads, by its value: [value, label] in the current language. */
+export function cModes(): Record<string, string> {
+  return { on_disagreement: t("cmode.on_disagreement"), always: t("cmode.always") };
+}
 
 export function modelLabel(name: string): string {
-  return MODEL_LABELS[name] ?? name;
+  const label = MODEL_LABELS[name];
+  if (!label) return name;
+  return label.startsWith("model.") ? t(label as PageKey) : label;
 }

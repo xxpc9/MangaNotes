@@ -3,6 +3,7 @@
 // hit-tests the pointer against the boxes. The popup has Copy · Copy original · Edit · Delete; Edit turns it into an
 // editor of the original text in place: Cancel · Save · Save & retranslate. No keyboard shortcuts (Esc closes).
 import type { Block } from "../shared/api";
+import { t } from "../i18n/index.ts";
 import { languagesLabel } from "../shared/languages";
 import type { NotePosition } from "../shared/settings";
 import { boxToScreen, contains, intersect, type Rect } from "./mapping";
@@ -184,7 +185,7 @@ export class Notes {
 
     const tr = document.createElement("div");
     tr.className = b.translation ? "tr" : "tr missing";
-    tr.textContent = b.translation ?? "(not translated)";
+    tr.textContent = b.translation ?? t("note.notTranslated");
     popup.append(tr);
 
     if (b.source) {
@@ -197,7 +198,7 @@ export class Notes {
     if (readingsDiffer(b)) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");
-      summary.textContent = "OCR readings";
+      summary.textContent = t("note.readings");
       details.append(summary);
       for (const [name, text] of [["A", b.ocr_a], ["B", b.ocr_b], ["C", b.ocr_c]] as const) {
         if (text == null) continue;
@@ -216,7 +217,7 @@ export class Notes {
       const lang = document.createElement("div");
       lang.className = "lang";
       lang.textContent = languages;
-      lang.title = "The languages this image was translated with. Re-run it to translate into another.";
+      lang.title = t("note.languagesTitle");
       popup.append(lang);
     }
 
@@ -226,9 +227,9 @@ export class Notes {
         if (!text) return;
         try {
           await navigator.clipboard.writeText(text);
-          btn.textContent = "Copied";
+          btn.textContent = t("note.copied");
         } catch {
-          btn.textContent = "Copy failed";
+          btn.textContent = t("note.copyFailed");
         }
         window.setTimeout(() => (btn.textContent = label), 1200);
       });
@@ -236,16 +237,16 @@ export class Notes {
       btn.disabled = !text;
       return btn;
     };
-    const copy = copier("Copy", b.translation, "Copy the translation");
-    const copyOriginal = copier("Copy original", b.source, "Copy the original text");
-    const edit = button("Edit", () => this.startEdit());
-    edit.title = "Fix the original text";
-    const del = button("Delete", () => {
+    const copy = copier(t("note.copy"), b.translation, t("note.copyTitle"));
+    const copyOriginal = copier(t("note.copyOriginal"), b.source, t("note.copyOriginalTitle"));
+    const edit = button(t("note.edit"), () => this.startEdit());
+    edit.title = t("note.editTitle");
+    const del = button(t("note.delete"), () => {
       const { entry } = a;
       this.hide();
       this.actions.remove(entry, b);
     });
-    del.title = "Hide this note (a false detection); Undo, or Restore deleted notes from the right-click menu";
+    del.title = t("note.deleteTitle");
     footer.append(copy, copyOriginal, edit, del);
     popup.append(footer);
     this.placePopup();
@@ -263,13 +264,14 @@ export class Notes {
 
     const label = document.createElement("div");
     label.className = "field";
-    label.textContent = "Original text (fix what OCR got wrong)";
+    label.textContent = t("note.editLabel");
     const area = document.createElement("textarea");
+    area.dir = "auto"; // the original text's own direction
     area.value = (b.source ?? b.ocr_a ?? "").replace(/【([^】]*)】/g, "$1");
     area.rows = Math.min(6, Math.max(2, area.value.split("\n").length + 1));
     const was = document.createElement("div");
     was.className = "was";
-    was.textContent = `Was: ${b.source ?? b.ocr_a ?? ""}`;
+    was.textContent = t("note.was", { text: b.source ?? b.ocr_a ?? "" });
     const error = document.createElement("div");
     error.className = "error";
     error.hidden = true;
@@ -296,9 +298,9 @@ export class Notes {
 
     const footer = document.createElement("footer");
     footer.append(
-      button("Cancel", () => this.hide()),
-      button("Save", () => save(false)),
-      button("Save & retranslate", () => save(true), "primary"),
+      button(t("note.cancel"), () => this.hide()),
+      button(t("note.save"), () => save(false)),
+      button(t("note.saveRetranslate"), () => save(true), "primary"),
     );
     popup.append(label, area, was, error, footer);
     this.placePopup();
