@@ -1,5 +1,6 @@
 // Which right-click items show for an image, and what the toolbar
 // icon's badge says. Pure functions, so they can be tested without a browser.
+import { t, type PageKey } from "../i18n/index.ts";
 import type { MenuState } from "./messages";
 
 export const ITEMS = [
@@ -7,21 +8,25 @@ export const ITEMS = [
 ] as const;
 export type ItemId = (typeof ITEMS)[number];
 
-/** The items' default titles (the right-click menu and the hover button's "⋯" menu). */
-export const ITEM_TITLES: Record<ItemId, string> = {
-  offline: "Backend offline · requests wait",
-  translate: "Translate now",
-  options: "Translate with options…",
-  "translate-all": "Translate all images on this page",
-  toggle: "Hide notes",
-  restore: "Restore deleted notes",
-  rerun: "Re-run",
-  forget: "Forget",
-  prioritize: "Run next",
-  cancel: "Remove from queue",
-  snip: "Snip and translate",
-  "turn-on": "Turn Manga Notes on",
+const TITLE_KEYS: Record<ItemId, PageKey> = {
+  offline: "menu.offline",
+  translate: "menu.translate",
+  options: "menu.options",
+  "translate-all": "menu.translateAll",
+  toggle: "menu.hide",
+  restore: "menu.restore",
+  rerun: "menu.rerun",
+  forget: "menu.forget",
+  prioritize: "menu.prioritize",
+  cancel: "menu.remove",
+  snip: "menu.snip",
+  "turn-on": "menu.turnOn",
 };
+
+/** An item's default title (the right-click menu and the hover button's "⋯" menu), in the current language. */
+export function itemTitle(item: ItemId): string {
+  return t(TITLE_KEYS[item]);
+}
 
 /** Items for images only; the others show wherever the page is right-clicked. */
 export const IMAGE_ONLY: readonly ItemId[] = ["translate", "options", "toggle", "restore", "rerun", "forget", "prioritize", "cancel"];
@@ -46,17 +51,17 @@ export function menuItems(state: MenuState | null, enabled: boolean, offline: bo
     : kind === "pending" ? show()
     : state ? show("translate", "options")
     : show("translate"); // no page to open the job panel on
-  items.options.title = kind === "notes" ? "Re-run with options…" : "Translate with options…";
+  items.options.title = t(kind === "notes" ? "menu.optionsRerun" : "menu.options");
   items["translate-all"].visible = allCount > 0;
-  items["translate-all"].title = `Translate all images on this page (${allCount})`;
+  items["translate-all"].title = t("menu.translateAllCount", { n: allCount });
   items.snip.visible = true;
   if (offline) items.offline.visible = true;
   if (state?.kind === "notes") {
-    items.toggle.title = state.hidden ? "Show notes" : "Hide notes";
+    items.toggle.title = t(state.hidden ? "menu.show" : "menu.hide");
     items.restore.visible = state.deleted > 0;
-    items.restore.title = `Restore deleted notes (${state.deleted})`;
+    items.restore.title = t("menu.restoreCount", { n: state.deleted });
   }
-  items.cancel.title = kind === "running" ? "Cancel" : "Remove from queue";
+  items.cancel.title = t(kind === "running" ? "menu.cancel" : "menu.remove");
   return items;
 }
 

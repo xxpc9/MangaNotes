@@ -1,5 +1,7 @@
 // Snipping tool, page side: the selection overlay and the result cards.
 // Both live in the layer's shadow root; the overlay takes the pointer only while selecting.
+import { t } from "../i18n/index.ts";
+import { progressText } from "../shared/chip";
 import type { BadgeState } from "../shared/messages";
 import type { Rect } from "./mapping";
 import { anchorRect, pageAnchor, type SnipAnchor } from "./anchor";
@@ -18,7 +20,7 @@ export function selectRegion(root: HTMLElement): Promise<Rect | null> {
     box.hidden = true;
     const hint = document.createElement("div");
     hint.className = "snip-hint";
-    hint.textContent = "Drag over the text to translate · Esc cancels";
+    hint.textContent = t("snip.hint");
     overlay.append(box, hint);
     root.append(overlay);
 
@@ -70,10 +72,6 @@ export interface CardBlock {
   translation: string | null;
   source: string | null;
 }
-
-const STAGES: Record<string, string> = {
-  queued: "Queued", decoding: "Preparing", downloading: "Loading models", detecting: "Detecting", ocr: "Reading", translating: "Translating",
-};
 
 /**
  * One result card per snip, next to its selection. Cards are temporary: nothing of them is saved, and a reload
@@ -134,16 +132,16 @@ export class SnipCards {
     const el = document.createElement("div");
     el.className = "snip-card";
     const head = document.createElement("header");
-    head.title = "Drag to move";
-    const title = Object.assign(document.createElement("span"), { className: "title", textContent: "Snip" });
+    head.title = t("snip.dragTitle");
+    const title = Object.assign(document.createElement("span"), { className: "title", textContent: t("snip.title") });
     const pin = document.createElement("button");
     pin.className = "pin";
-    pin.textContent = "Pin";
-    pin.title = "Keep this card open and on the page (a click elsewhere won't close it; ✕ and Esc still do)";
+    pin.textContent = t("snip.pin");
+    pin.title = t("snip.pinTitle");
     pin.addEventListener("click", () => this.togglePin(key));
     const close = document.createElement("button");
     close.textContent = "✕";
-    close.title = "Close (Esc closes every card)";
+    close.title = t("snip.closeTitle");
     close.addEventListener("click", () => this.close(key));
     head.append(title, pin, close);
     const body = document.createElement("div");
@@ -171,11 +169,12 @@ export class SnipCards {
     if (!p) return;
     p.classList.toggle("bad", state.kind === "failed");
     switch (state.kind) {
-      case "fetching": p.textContent = "Fetching…"; break;
-      case "waiting": p.textContent = "Waiting for the backend…"; break;
-      case "queued": p.textContent = state.position ? `#${state.position} in queue` : "Queued"; break;
+      case "fetching": p.textContent = t("snip.fetching"); break;
+      case "waiting": p.textContent = t("snip.waiting"); break;
+      case "queued": p.textContent = progressText(state); break;
       case "running":
-        p.textContent = state.stage === "downloading" && state.detail ? `Downloading ${state.detail}` : `${STAGES[state.stage] ?? state.stage}…`;
+        // a snip's OCR stage reads as "Reading…"
+        p.textContent = state.stage === "ocr" ? t("badge.busy", { stage: t("snip.reading") }) : progressText(state);
         break;
       case "failed":
         p.textContent = state.message;
@@ -192,15 +191,15 @@ export class SnipCards {
     card.el.classList.add("done");
     const body = card.el.querySelector(".snip-body")!;
     body.replaceChildren();
-    if (!blocks.length) body.append(Object.assign(document.createElement("p"), { className: "snip-status", textContent: "No text found in the selection." }));
+    if (!blocks.length) body.append(Object.assign(document.createElement("p"), { className: "snip-status", textContent: t("snip.noText") }));
     for (const b of blocks) {
       const item = document.createElement("div");
       item.className = "snip-item";
-      item.append(Object.assign(document.createElement("div"), { className: "tr", textContent: b.translation ?? "(not translated)" }));
+      item.append(Object.assign(document.createElement("div"), { className: "tr", textContent: b.translation ?? t("note.notTranslated") }));
       if (b.source && this.showOriginal()) item.append(Object.assign(document.createElement("div"), { className: "src", textContent: b.source }));
       const actions = document.createElement("div");
       actions.className = "snip-actions";
-      actions.append(this.copy("Copy", b.translation), this.copy("Copy original", b.source));
+      actions.append(this.copy(t("note.copy"), b.translation), this.copy(t("note.copyOriginal"), b.source));
       item.append(actions);
       body.append(item);
     }
@@ -236,7 +235,7 @@ export class SnipCards {
     card.pinned = !card.pinned;
     card.el.classList.toggle("pinned", card.pinned);
     const pin = card.el.querySelector<HTMLButtonElement>("button.pin")!;
-    pin.textContent = card.pinned ? "Unpin" : "Pin";
+    pin.textContent = t(card.pinned ? "snip.unpin" : "snip.pin");
     // unpinned: it floats again, from where it is now (back on screen if it had scrolled away)
     const p = card.pinned ? now : keepHeaderOnScreen(now.x, now.y, this.size(card), viewport());
     this.moveTo(card, p.x, p.y);
@@ -339,9 +338,9 @@ export class SnipCards {
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(text ?? "");
-        button.textContent = "Copied";
+        button.textContent = t("note.copied");
       } catch {
-        button.textContent = "Copy failed";
+        button.textContent = t("note.copyFailed");
       }
       window.setTimeout(() => (button.textContent = label), 1200);
     });

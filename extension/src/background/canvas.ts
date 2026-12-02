@@ -3,6 +3,7 @@
 // upload. Firefox captures the canvas's area by its page position, at the canvas's own detail, even the part outside
 // the window; Chrome captures what's on screen, so the canvas must be fully visible.
 import browser from "webextension-polyfill";
+import { t } from "../i18n/index.ts";
 import { samePage } from "../shared/canvas-math";
 import { analyzeSmall, fingerprintSmall, pagePng, smallCopy, toBase64 } from "../shared/canvas-pixels";
 import type { MessageMap } from "../shared/messages";
@@ -62,9 +63,9 @@ async function capture(p: Request, tabId: number): Promise<{ shot: ImageBitmap; 
   // the picture would be another tab's (its fingerprint "another page", and the notes would go)
   const inFront = async () => (await browser.tabs.get(tabId)).active;
   const tab = await browser.tabs.get(tabId);
-  if (!tab.active) throw new Error("the tab isn't in front");
+  if (!tab.active) throw new Error(t("capture.notInFront"));
   const url = await browser.tabs.captureVisibleTab(tab.windowId!, format(p));
-  if (!(await inFront())) throw new Error("the tab was switched during the capture");
+  if (!(await inFront())) throw new Error(t("capture.switched"));
   const shot = await bitmapOf(url);
   const k = shot.width / p.windowWidth; // device pixels per CSS pixel (the capture includes the scrollbar)
   return { shot, sx: p.view.x * k, sy: p.view.y * k, sw: p.view.w * k, sh: p.view.h * k };
@@ -95,6 +96,6 @@ export async function canvasPicture(p: Request, tabId: number): Promise<Reply> {
       }
     });
   } catch (e) {
-    return { ok: false, message: `Couldn't capture the canvas (${(e as Error).message}).` };
+    return { ok: false, message: t("capture.failed", { error: (e as Error).message }) };
   }
 }

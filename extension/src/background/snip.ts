@@ -2,6 +2,7 @@
 // frame (popup button, right-click), and for screenshot snips captures the visible tab and crops it in
 // memory: the PNG never leaves RAM except as the job's upload.
 import browser from "webextension-polyfill";
+import { t } from "../i18n/index.ts";
 import { sendToTab, type Reply } from "../shared/messages";
 import { translate } from "./jobs";
 
@@ -11,13 +12,13 @@ export async function startSnip(tabId: number): Promise<Reply> {
     await sendToTab(tabId, 0, "snip/start", {});
     return { ok: true };
   } catch {
-    return { ok: false, message: "Manga Notes can't run on this page, so it can't be snipped." };
+    return { ok: false, message: t("snip.cantRun") };
   }
 }
 
 export async function startSnipInActiveTab(): Promise<Reply> {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id == null) return { ok: false, message: "No tab" };
+  if (tab?.id == null) return { ok: false, message: t("tab.none") };
   return startSnip(tab.id);
 }
 
@@ -31,7 +32,7 @@ async function capture(windowId: number, rect: { x: number; y: number; w: number
   const sy = Math.max(0, Math.round(rect.y * scale));
   const sw = Math.min(shot.width - sx, Math.round(rect.w * scale));
   const sh = Math.min(shot.height - sy, Math.round(rect.h * scale));
-  if (sw < 8 || sh < 8) throw new Error("The selection is too small.");
+  if (sw < 8 || sh < 8) throw new Error(t("snip.tooSmall"));
   const canvas = new OffscreenCanvas(sw, sh);
   canvas.getContext("2d")!.drawImage(shot, sx, sy, sw, sh, 0, 0, sw, sh);
   shot.close();
@@ -48,7 +49,7 @@ export async function screenSnip(
     const tab = await browser.tabs.get(tabId);
     blob = await capture(tab.windowId!, p.rect, p.viewportWidth);
   } catch (e) {
-    return { ok: false, message: `Couldn't capture the screen (${(e as Error).message}).` };
+    return { ok: false, message: t("snip.captureFailed", { error: (e as Error).message }) };
   }
   // the page shows its notes again as soon as the capture is done; progress arrives on the result card by key
   translate({ key: p.key, tabId, frameId, srcUrl: "", pageUrl: p.pageUrl, pageTitle: p.pageTitle, kind: "snip_screen", anchor: p.anchor, blob })

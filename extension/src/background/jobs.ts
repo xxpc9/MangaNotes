@@ -5,6 +5,7 @@
 // on a web image is held by address and sent when it returns.
 import browser from "webextension-polyfill";
 import type { BackendEvent, Job, JobsSnapshot, Result, SubmitReply } from "../shared/api";
+import { t as tr } from "../i18n/index.ts";
 import { sendToTab, type BadgeState, type Reply } from "../shared/messages";
 import { isCanvasId } from "../shared/canvas-math";
 import { jobLanguages, type LanguagePick } from "../shared/languages";
@@ -158,7 +159,7 @@ async function submit(src: Source): Promise<{ reply: SubmitReply; thumb: string 
 }
 
 function errorText(e: unknown): string {
-  return e instanceof FetchError || e instanceof BackendError ? e.message : `Unexpected error: ${String(e)}`;
+  return e instanceof FetchError || e instanceof BackendError ? e.message : tr("job.unexpected", { error: String(e) });
 }
 
 /**
@@ -239,7 +240,7 @@ async function loadHeld(): Promise<Held[]> {
 async function hold(src: Source): Promise<Reply> {
   if (src.bytes || src.blob || !/^https?:/i.test(src.srcUrl)) {
     // data: and blob: images and screenshots would have to be kept as bytes, which must not be written to disk
-    const message = "The backend is offline. Start it (start_backend.bat, or start_backend.sh on Linux), then Retry.";
+    const message = tr("job.offline");
     await failed(src, message);
     return { ok: false, message };
   }
@@ -274,7 +275,7 @@ async function expireHeld(): Promise<void> {
   const expired = held.filter((h) => now - h.at > HOLD_MS);
   if (!expired.length) return;
   await browser.storage.local.set({ [HELD]: held.filter((h) => now - h.at <= HOLD_MS) });
-  for (const h of expired) await failed(h.src, "The backend stayed offline for 10 minutes. Start it, then Retry.");
+  for (const h of expired) await failed(h.src, tr("job.offlineExpired"));
 }
 
 async function flushHeld(): Promise<void> {
@@ -322,12 +323,12 @@ async function apply(t: Tracked, job: Job): Promise<void> {
       }
       const result = job.result ?? (job.image_id != null ? await call<Result>(`/results/${job.image_id}`) : null);
       if (result) showResult(t, result);
-      else await failed(t, "The job finished but its result is missing.");
+      else await failed(t, tr("job.noResult"));
       await untrack(job.id);
       break;
     }
     case "failed":
-      await failed(t, job.error ?? "The job failed.");
+      await failed(t, job.error ?? tr("job.failed"));
       await untrack(job.id);
       checkSoon(); // often the LLM server stopped: the popup should say so
       break;
@@ -340,7 +341,7 @@ async function apply(t: Tracked, job: Job): Promise<void> {
       if (t.imageUrl && t.resubmits < MAX_RESUBMITS) {
         await translate({ ...t, srcUrl: t.imageUrl }, t.resubmits + 1);
       } else {
-        await failed(t, "Interrupted by a backend restart.");
+        await failed(t, tr("job.interrupted"));
       }
       break;
   }
@@ -381,7 +382,7 @@ export async function catchUp(): Promise<void> {
       await apply(t, known.get(t.jobId) ?? (await call<Job>(`/jobs/${t.jobId}`)));
     } catch (e) {
       if (e instanceof BackendError && e.problem === "error") {
-        await failed(t, "The backend no longer knows this job.");
+        await failed(t, tr("job.unknown"));
         await untrack(t.jobId);
       }
     }

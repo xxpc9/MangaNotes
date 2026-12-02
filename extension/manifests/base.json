@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Manga Notes",
-  "version": "0.9.1",
-  "description": "Translates manga pages with a local backend and shows the text as notes over the image.",
+  "version": "0.9.2",
+  "default_locale": "en",
+  "description": "__MSG_description__",
   "permissions": ["storage", "unlimitedStorage", "tabs", "activeTab", "alarms", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
   "icons": {
@@ -20,10 +21,10 @@
     }
   },
   "commands": {
-    "translate-here": { "description": "Translate the canvas page or image under the pointer (else this page's canvas pages)" },
-    "translate-canvases": { "description": "Translate this page's canvas pages (as the popup's Canvas button)" },
-    "toggle-notes": { "description": "Show or hide the notes on this page" },
-    "snip": { "description": "Snip and translate a region of this page" }
+    "translate-here": { "description": "__MSG_cmdTranslateHere__" },
+    "translate-canvases": { "description": "__MSG_cmdTranslateCanvases__" },
+    "toggle-notes": { "description": "__MSG_cmdToggleNotes__" },
+    "snip": { "description": "__MSG_cmdSnip__" }
   },
   "options_ui": {
     "page": "options.html",
