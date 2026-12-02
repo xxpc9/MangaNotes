@@ -8,6 +8,7 @@
 //
 // Page flips: readers redraw the same canvas. After the user's input (and every few seconds on readable canvases
 // that show notes) the visible canvases are fingerprinted again; another page is reported like an image swap.
+import { t } from "../i18n/index.ts";
 import { canvasId, hashDistance, isFlat, samePage, type Box } from "../shared/canvas-math";
 import { analyzePage, pageBase64, type PageInfo } from "../shared/canvas-pixels";
 import { send } from "../shared/messages";
@@ -153,11 +154,11 @@ export function readsFast(canvas: HTMLCanvasElement): boolean {
 async function captureOf(
   canvas: HTMLCanvasElement, full: boolean, known?: CanvasPage,
 ): Promise<{ info: PageInfo; png?: string } | { error: string }> {
-  if (window !== window.top) return { error: "This reader's canvas is inside a frame and doesn't let Manga Notes read it." };
-  if (!isShown(canvas)) return { error: "The canvas is hidden right now." };
+  if (window !== window.top) return { error: t("canvas.inFrame") };
+  if (!isShown(canvas)) return { error: t("canvas.hidden") };
   const { rect, view, whole } = onScreen(canvas);
-  if (!view.w || !view.h) return { error: "The canvas isn't on screen." };
-  if (__BROWSER__ !== "firefox" && !whole) return { error: "Scroll so the whole canvas is visible, then try again." };
+  if (!view.w || !view.h) return { error: t("canvas.offScreen") };
+  if (__BROWSER__ !== "firefox" && !whole) return { error: t("canvas.scrollWhole") };
   // Our own notes, badges or hover chip over the canvas are in a capture too. A look leaves their areas out of the
   // page's box and fingerprint (masks), so nothing on screen changes. A capture for translating must be clean: they're
   // hidden for it, only when they overlap it, after the wait for a capture slot (with them still showing), so they're
@@ -213,7 +214,7 @@ export function setOwnLayer(layer: OwnLayer): void {
  * at its last look; a screen capture that still shows it keeps its box and fingerprint (see captureOf).
  */
 export async function pageNow(canvas: HTMLCanvasElement, known?: CanvasPage): Promise<CanvasPage | { error: string }> {
-  if (!canvas.width || !canvas.height) return { error: "The canvas is empty." };
+  if (!canvas.width || !canvas.height) return { error: t("canvas.empty") };
   const got = (await read(canvas, false)) ?? (await captureOf(canvas, false, known));
   return "error" in got ? got : pageOf(canvas, got.info);
 }
@@ -225,8 +226,8 @@ export async function pageNow(canvas: HTMLCanvasElement, known?: CanvasPage): Pr
 export async function pictureForJob(
   canvas: HTMLCanvasElement, known?: CanvasPage,
 ): Promise<{ page: CanvasPage; bytes: { base64: string; type: string } } | { error: string }> {
-  if (!canvas.width || !canvas.height) return { error: "The canvas is empty." };
-  if (!isShown(canvas)) return { error: "This canvas is hidden right now (the reader shows another one)." };
+  if (!canvas.width || !canvas.height) return { error: t("canvas.empty") };
+  if (!isShown(canvas)) return { error: t("canvas.hiddenOther") };
   let got: { info: PageInfo; png?: string } | { error: string } | null = await read(canvas, true);
   let captured = false;
   if (!got) {
@@ -237,14 +238,13 @@ export async function pictureForJob(
     captured = true;
   }
   if ("error" in got) return got;
-  if (!got.png) return { error: "Couldn't get the canvas's picture." };
+  if (!got.png) return { error: t("canvas.noPicture") };
   const page = pageOf(canvas, got.info);
-  if (page.blank) return { error: "This canvas shows no page right now (it's one plain colour)." };
-  if (captured && !(await capturedCleanly(canvas, page, known))) return { error: TURNING };
+  if (page.blank) return { error: t("canvas.blank") };
+  if (captured && !(await capturedCleanly(canvas, page, known))) return { error: t("canvas.turning") };
   return { page, bytes: { base64: got.png, type: "image/png" } };
 }
 
-const TURNING = "The page was turning while it was read. Translate it again once it's shown.";
 const SETTLE_CHECK_MAX_MS = 3000; // how long the check below waits for the page to settle, at most
 
 /**

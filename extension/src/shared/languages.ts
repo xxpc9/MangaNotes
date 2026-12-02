@@ -1,5 +1,6 @@
 // Job languages: picked per job (the popup's Next jobs, or the job panel), never per preset or per site. Sent as
-// POST /jobs meta.languages. No runtime imports (the tests run it directly).
+// POST /jobs meta.languages.
+import { t } from "../i18n/index.ts";
 
 export interface Language {
   name: string; // as the LLM reads it, e.g. "Traditional Chinese (繁體中文)"
@@ -12,7 +13,8 @@ export const AUTO = "auto"; // source language: the LLM tells it from the text
 export const DEFAULT_LANGUAGES: Language[] = [
   "English", "Simplified Chinese (简体中文)", "Traditional Chinese (繁體中文)", "Japanese (日本語)", "Korean (한국어)",
   "Spanish (Español)", "Portuguese (Português)", "French (Français)", "German (Deutsch)", "Italian (Italiano)",
-  "Russian (Русский)", "Indonesian (Bahasa Indonesia)", "Vietnamese (Tiếng Việt)", "Thai (ไทย)",
+  "Russian (Русский)", "Indonesian (Bahasa Indonesia)", "Vietnamese (Tiếng Việt)", "Thai (ไทย)", "Arabic (العربية)",
+  "Hindi (हिन्दी)", "Malay (Bahasa Melayu)", "Filipino (Tagalog)", "Ukrainian (Українська)", "Romanian (Română)",
 ].map((name) => ({ name, notes: "" }));
 
 /** A job's language pick: source "auto" or a name; target "" = the backend's default (English). */
@@ -62,5 +64,5 @@ export function cleanLanguages(list: Language[]): Language[] {
 export function languagesLabel(source: string | null | undefined, target: string | null | undefined): string {
   if (!target) return "";
   const short = (name: string) => name.replace(/\s*\(.*\)\s*$/, "") || name;
-  return `${!source || source === AUTO ? "Auto" : short(source)} → ${short(target)}`;
+  return `${!source || source === AUTO ? t("lang.auto") : short(source)} → ${short(target)}`;
 }

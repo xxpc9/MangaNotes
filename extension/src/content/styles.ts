@@ -29,7 +29,7 @@ export const LAYER_CSS = `
 .badge.failed { background: rgba(192, 57, 43, .95); pointer-events: auto; cursor: default; max-width: 320px; white-space: normal; line-height: 1.35; }
 .badge.fading { opacity: 0; }
 .badge button {
-  all: unset; margin-left: 8px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+  all: unset; margin-inline-start: 8px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
   background: rgba(255, 255, 255, .22); font: inherit;
 }
 .badge button:hover { background: rgba(255, 255, 255, .36); }
@@ -58,8 +58,10 @@ export const LAYER_CSS = `
 .popup summary { cursor: pointer; user-select: none; }
 .popup .reading { white-space: pre-wrap; margin-top: 3px; }
 .popup .reading b { display: inline-block; width: 1.4em; }
+/* translated and original text: each paragraph runs in its own direction (an Arabic translation right to left) */
+.popup .tr, .popup .src, .popup .reading, .popup .was, .snip-item .tr, .snip-item .src { unicode-bidi: plaintext; }
 .popup .lang { padding: 0 calc(12px * var(--s)) calc(6px * var(--s)); font-size: calc(11px * var(--s)); color: #8a8a90; }
-.popup footer { display: flex; gap: 4px; padding: 4px 6px; border-top: 1px solid rgba(0, 0, 0, .08); }
+.popup footer { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 6px; border-top: 1px solid rgba(0, 0, 0, .08); }
 .popup footer button {
   all: unset; cursor: pointer; padding: 3px 8px; border-radius: 5px; font: calc(13px * var(--s)) system-ui, "Segoe UI", sans-serif; color: #3b3b40;
 }
@@ -87,13 +89,13 @@ export const LAYER_CSS = `
 }
 .chip button:disabled { cursor: default; }
 .chip button:not(:disabled):hover { background: rgba(255, 255, 255, .16); }
-.chip .more { padding: 0 8px; border-left: 1px solid rgba(255, 255, 255, .25); }
+.chip .more { padding: 0 8px; border-inline-start: 1px solid rgba(255, 255, 255, .25); }
 .chip.tone-go { background: rgba(59, 111, 216, .95); }
 .chip.tone-ok { background: rgba(31, 138, 76, .92); }
 .chip.tone-err { background: rgba(192, 57, 43, .95); }
 .chip.tone-muted { background: rgba(90, 90, 98, .92); }
 .chip-menu { width: auto; min-width: 200px; padding: 4px; display: flex; flex-direction: column; }
-.chip-menu button { border: 0; text-align: left; padding: 7px 10px; }
+.chip-menu button { border: 0; text-align: start; padding: 7px 10px; }
 .snip-overlay { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; background: rgba(0, 0, 0, .28); touch-action: none; }
 .snip-box {
   position: absolute; left: 0; top: 0; box-sizing: border-box; border: 2px solid #ffc83d;
@@ -124,7 +126,7 @@ export const LAYER_CSS = `
 .snip-card.pinned { border: 1px solid #ffc83d; }
 /* the header stays at the top while the card's text scrolls, so ✕, Pin and the drag handle are always there */
 .snip-card header {
-  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 12px;
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 6px 8px; padding-inline-start: 12px;
   font: 600 12px system-ui, "Segoe UI", sans-serif; color: #55555b; border-bottom: 1px solid rgba(0, 0, 0, .08);
   background: rgba(var(--bg), var(--a)); cursor: move; user-select: none; touch-action: none;
 }
@@ -142,7 +144,7 @@ export const LAYER_CSS = `
 .snip-item:last-child { border-bottom: 0; }
 .snip-item .tr { font-size: calc(16px * var(--s)); white-space: pre-wrap; }
 .snip-item .src { color: #55555b; font-size: calc(13px * var(--s)); white-space: pre-wrap; margin-top: 2px; }
-.snip-actions { display: flex; gap: 4px; margin: 4px -8px 0; }
+.snip-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px -8px 0; }
 .dialog {
   position: absolute; left: 0; top: 0; box-sizing: border-box; pointer-events: auto; padding: 12px 14px;
   width: min(360px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto;
@@ -151,7 +153,7 @@ export const LAYER_CSS = `
 }
 .dialog .title { font-weight: 600; font-size: 15px; }
 .dialog p { margin: 6px 0 0; color: #55555b; font-size: 13px; }
-.dialog .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; }
+.dialog .actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 12px; }
 .dialog button {
   all: unset; cursor: pointer; padding: 5px 12px; border-radius: 6px; font: 13px system-ui, "Segoe UI", sans-serif;
   border: 1px solid rgba(0, 0, 0, .18); color: #1d1d1f;

@@ -37,7 +37,7 @@ from .models import title as model_title
 from .models.download import download as download_model_files
 from .models.download import load_manifest, model_status, requirements
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 HEARTBEAT_S = 20
 
 # Uploads (POST /jobs) larger than this are refused before they're read: far above any real page (the 100-megapixel

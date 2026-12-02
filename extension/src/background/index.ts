@@ -1,6 +1,7 @@
 // Background script: Firefox event page / Chrome service worker. Keeps nothing important in memory; every handler
 // must work after a cold start. Listeners are registered at the top level so a wake-up event finds them.
 import browser from "webextension-polyfill";
+import { t } from "../i18n/index.ts";
 import type { BackendModelSettings, Job, LlmServerInfo, ModelChoices, ModelInfo, PresetInfo, Result, SiteStorage, StorageInfo } from "../shared/api";
 import type { Message, MessageMap, MessageType, Reply } from "../shared/messages";
 import { sendToTab } from "../shared/messages";
@@ -18,6 +19,11 @@ import { applyMenuState, createMenus, jobAction, listenToMenus } from "./menus";
 import { getSession, setSession } from "./session";
 import { screenSnip, startSnip, startSnipInActiveTab } from "./snip";
 import { checkSoon, checkStatus, lastStatus, startStatusChecks } from "./status";
+import { refreshTexts } from "./texts";
+
+// The extension's language (settings → Display): every message and menu title from here is in it. Read before any
+// message is answered, so a cold start doesn't answer in English.
+let localeReady = getSettings().then((s) => refreshTexts(s.uiLanguage)).catch(() => undefined);
 
 type Sender = browser.Runtime.MessageSender;
 type Handlers = { [K in MessageType]: (payload: MessageMap[K]["payload"], sender: Sender) => Promise<MessageMap[K]["reply"]> };
@@ -36,7 +42,7 @@ const handlers: Handlers = {
   "backend/status": async ({ fresh }) => (!fresh && (await lastStatus())) || checkStatus(),
   "backend/test": ({ url, token }) => backend.status({ url, token }),
   "image/translate": async (p, sender) => {
-    if (sender.tab?.id == null) return { ok: false, message: "No tab" };
+    if (sender.tab?.id == null) return { ok: false, message: t("tab.none") };
     return translate({ ...p, tabId: sender.tab.id, frameId: sender.frameId ?? 0 });
   },
   "results/lookup": async ({ urls }) => {
@@ -62,7 +68,7 @@ const handlers: Handlers = {
     }
   },
   "note/retranslate": async ({ key, blockId, pageTitle, target }, sender) => {
-    if (sender.tab?.id == null) return { ok: false, message: "No tab" };
+    if (sender.tab?.id == null) return { ok: false, message: t("tab.none") };
     const settings = await getSettings();
     const choices = choicesFor(settings, hostOf(sender.tab.url ?? ""));
     // the backend keeps the note's own result language; this sends that language's notes along
@@ -102,15 +108,15 @@ const handlers: Handlers = {
       return reply;
     }
     const where = (await getSession("mine"))[jobId];
-    if (!where) return { ok: false, message: "This job came from another browser." };
+    if (!where) return { ok: false, message: t("tab.otherBrowser") };
     try {
       const tab = await browser.tabs.update(where.tabId, { active: true });
       if (tab?.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true });
       if (!where.key) return { ok: true };
       const found = await sendToTab(where.tabId, where.frameId, "image/reveal", { key: where.key });
-      return found?.found ? { ok: true } : { ok: false, message: "The image is no longer on that page." };
+      return found?.found ? { ok: true } : { ok: false, message: t("tab.imageGone") };
     } catch {
-      return { ok: false, message: "That tab was closed." };
+      return { ok: false, message: t("tab.closed") };
     }
   },
   "queue/pause": async ({ paused }) => {
@@ -232,11 +238,11 @@ const handlers: Handlers = {
   },
   "snip/start": () => startSnipInActiveTab(),
   "snip/image": async (p, sender) => {
-    if (sender.tab?.id == null) return { ok: false, message: "No tab" };
+    if (sender.tab?.id == null) return { ok: false, message: t("tab.none") };
     return translate({ ...p, tabId: sender.tab.id, frameId: sender.frameId ?? 0, kind: "snip" });
   },
   "snip/screen": async (p, sender) => {
-    if (sender.tab?.id == null) return { ok: false, message: "No tab" };
+    if (sender.tab?.id == null) return { ok: false, message: t("tab.none") };
     return screenSnip(p, sender.tab.id, sender.frameId ?? 0);
   },
   "results/lookup-canvas": async (body) => {
@@ -252,7 +258,7 @@ const handlers: Handlers = {
   },
   "canvas/capture-wait": async () => ({ waitMs: captureWait() }),
   "canvas/picture": async (p, sender) =>
-    sender.tab?.id == null ? { ok: false, message: "No tab" } : canvasPicture(p, sender.tab.id),
+    sender.tab?.id == null ? { ok: false, message: t("tab.none") } : canvasPicture(p, sender.tab.id),
   "canvas/find": async () => {
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
     if (tab?.id == null) return { count: 0 };
@@ -262,12 +268,12 @@ const handlers: Handlers = {
   },
   "canvas/translate": async () => {
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id == null) return { ok: false, message: "No tab" };
+    if (tab?.id == null) return { ok: false, message: t("tab.none") };
     try {
       await sendToTab(tab.id, undefined, "canvas/translate", {});
       return { ok: true };
     } catch (e) {
-      return { ok: false, message: `Manga Notes isn't running on this page (${(e as Error).message})` };
+      return { ok: false, message: t("tab.notRunning", { error: (e as Error).message }) };
     }
   },
   // diagnostics (settings → Advanced): the Canvas test
@@ -282,16 +288,16 @@ const handlers: Handlers = {
   "canvas/capture": async (p, sender) => (sender.tab?.id == null ? { lines: ["2. Captures: no tab"] } : captureProbe(p, sender.tab.id)),
   "canvas/probe-page": async () => {
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id == null) return { ok: false, message: "No tab" };
+    if (tab?.id == null) return { ok: false, message: t("tab.none") };
     try {
       // every frame; those with a canvas report. A page that never answers shouldn't leave the popup waiting.
       const answered = await Promise.race([
         sendToTab(tab.id, undefined, "canvas/probe", { auto: true }).then(() => true),
         new Promise<false>((resolve) => setTimeout(() => resolve(false), 5000)),
       ]);
-      return answered ? { ok: true } : { ok: false, message: "The page didn't answer within 5 seconds." };
+      return answered ? { ok: true } : { ok: false, message: t("tab.noAnswer") };
     } catch (e) {
-      return { ok: false, message: `Manga Notes isn't running on this page (${(e as Error).message})` };
+      return { ok: false, message: t("tab.notRunning", { error: (e as Error).message }) };
     }
   },
 };
@@ -299,7 +305,7 @@ const handlers: Handlers = {
 browser.runtime.onMessage.addListener((message: unknown, sender: Sender) => {
   const m = message as Message;
   const handler = handlers[m?.type] as ((payload: unknown, sender: Sender) => Promise<unknown>) | undefined;
-  return handler ? handler(m.payload, sender) : undefined;
+  return handler ? localeReady.then(() => handler(m.payload, sender)) : undefined;
 });
 
 // After the message listener, so a menu failure can't leave the popup and options page without answers.
@@ -322,10 +328,15 @@ browser.commands.onCommand.addListener((name, tab) => {
   })().catch((e) => console.warn("Manga Notes: shortcut failed", e));
 });
 
-browser.runtime.onInstalled.addListener(() => createMenus().catch((e) => console.error("Manga Notes: menu setup failed", e)));
-browser.runtime.onStartup.addListener(() => createMenus().catch((e) => console.error("Manga Notes: menu setup failed", e)));
+const setUpMenus = () => localeReady.then(createMenus).catch((e) => console.error("Manga Notes: menu setup failed", e));
+browser.runtime.onInstalled.addListener(setUpMenus);
+browser.runtime.onStartup.addListener(setUpMenus);
 
 onSettingsChanged((changes) => {
+  if ("uiLanguage" in changes) {
+    localeReady = refreshTexts(changes.uiLanguage).catch(() => undefined);
+    setUpMenus(); // the menu's titles in the new language
+  }
   if ("enabled" in changes) startStatusChecks().catch(() => undefined);
   if ("enabled" in changes || "diagnostics" in changes) applyMenuState({ state: { kind: "new" }, allCount: 0 }).catch(() => undefined);
   if ("token" in changes || "backendUrl" in changes) checkSoon(0);

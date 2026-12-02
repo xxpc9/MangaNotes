@@ -2,18 +2,18 @@
 // On/Off switch and Pause; status line (or the problem and its fix); one Activity list; Display (applies now);
 // Next jobs (From, Into, Preset, Model). Live: the background pushes state over a port while the popup is open.
 import browser from "webextension-polyfill";
+import { stageName, t, tp } from "../i18n/index.ts";
+import { bootTexts, syncTexts, textKeys } from "../i18n/ui.ts";
 import type { Job, ModelChoices, ModelInfo, PresetInfo } from "../shared/api";
-import { C_MODES, modelLabel } from "../shared/labels";
+import { cModes, modelLabel } from "../shared/labels";
 import { AUTO, languageOptions } from "../shared/languages";
 import { send, type PopupState } from "../shared/messages";
-import { applyPageTheme, applyPopupWidth, getSettings, noteOpacity, saveSettings, type Settings } from "../shared/settings";
-import { describeStatus } from "./status-line";
+import { applyPageTheme, applyPopupWidth, getSettings, getSettingsWith, noteOpacity, saveSettings, type Settings } from "../shared/settings";
+import { describeStatus, type Step } from "./status-line";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const STAGES: Record<string, string> = {
-  queued: "Queued", decoding: "Preparing", downloading: "Loading models", detecting: "Detecting", ocr: "OCR", translating: "Translating",
-};
+bootTexts("popup"); // the page's texts in the extension's language, before the popup is first drawn
 const RECENT = 10;
 
 let settings: Settings;
@@ -56,9 +56,9 @@ function minutes(seconds: number): string {
 }
 
 function jobName(job: Job): string {
-  if (job.kind === "snip_screen") return `Screen snip${job.page_title ? ` · ${job.page_title}` : ""}`;
-  if (job.kind === "retranslate") return `Retranslate a note${job.page_title ? ` · ${job.page_title}` : ""}`;
-  let name = job.page_title || "image";
+  if (job.kind === "snip_screen") return `${t("popup.screenSnip")}${job.page_title ? ` · ${job.page_title}` : ""}`;
+  if (job.kind === "retranslate") return `${t("popup.retranslate")}${job.page_title ? ` · ${job.page_title}` : ""}`;
+  let name = job.page_title || t("panel.image");
   if (job.image_url) {
     try {
       name = decodeURIComponent(new URL(job.image_url).pathname.split("/").pop() || "") || job.image_url;
@@ -66,7 +66,7 @@ function jobName(job: Job): string {
       name = job.image_url;
     }
   }
-  return job.kind === "snip" ? `Snip of ${name}` : name;
+  return job.kind === "snip" ? t("popup.snipOf", { name }) : name;
 }
 
 function site(job: Job): string {
@@ -103,23 +103,23 @@ function modelsNotice(): HTMLElement {
     return link;
   };
   if (offlineModels) {
-    box.append(el("p", "hint-line", `${names} isn't downloaded, and the backend is set to offline. `), settingsLink("Models…"));
+    box.append(el("p", "hint-line", `${t("popup.offlineModels", { names })} `), settingsLink(t("popup.modelsLink")));
     return box;
   }
   if (autoDownload) {
-    const p = el("p", "hint-line", `${names} (≈ ${bytes(total)}) will download on the first job that needs ${missingModels.length > 1 ? "them" : "it"}. `);
-    p.append(settingsLink("Models…"));
+    const p = el("p", "hint-line", `${tp("popup.autoDownload", missingModels.length, { names, size: bytes(total) })} `);
+    p.append(settingsLink(t("popup.modelsLink")));
     box.append(p);
     return box;
   }
   const downloading = Object.values(modelDownloads);
-  box.append(el("p", "title", `Needs a download before translating: ${names}`));
-  box.append(el("p", "hint-line", `From ${missingModels.map((m) => m.source).join(", ")} (pinned versions, checksums checked) into backend/models.`));
+  box.append(el("p", "title", t("popup.needsDownload", { names })));
+  box.append(el("p", "hint-line", t("popup.downloadFrom", { sources: missingModels.map((m) => m.source).join(", ") })));
   if (downloading.length) {
     const failed = downloading.find((d) => d.error);
-    box.append(el("p", failed ? "error" : "hint-line", failed?.error ?? `Downloading · ${Math.round((downloading.reduce((s, d) => s + d.fraction, 0) / downloading.length) * 100)}%`));
+    box.append(el("p", failed ? "error" : "hint-line", failed?.error ?? t("common.downloading", { percent: Math.round((downloading.reduce((s, d) => s + d.fraction, 0) / downloading.length) * 100) })));
   } else {
-    const button = el("button", "primary", `Download (${bytes(total)})`);
+    const button = el("button", "primary", t("common.download", { size: bytes(total) }));
     button.addEventListener("click", async () => {
       button.disabled = true;
       for (const m of missingModels) await send("models/download", { name: m.name });
@@ -152,6 +152,21 @@ async function watchDownloads(): Promise<void> {
   }
 }
 
+/** One step of a problem's fix; a step with a link opens it in a new tab (the popup closes). */
+function stepItem(step: Step): HTMLLIElement {
+  if (typeof step === "string") return el("li", undefined, step);
+  const li = el("li", undefined, `${step.text} `);
+  const link = el("a", undefined, step.link);
+  link.href = step.url;
+  link.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    browser.tabs.create({ url: step.url });
+    window.close();
+  });
+  li.append(link);
+  return li;
+}
+
 function renderStatus(): boolean {
   const preset = presets.find((p) => p.key === (settings.nextPreset || presets[0]?.key));
   const view = describeStatus(state?.status ?? null, settings.nextModel, presetModel(), String(preset?.values.thinking ?? "engine"), preset?.key ?? "");
@@ -167,7 +182,7 @@ function renderStatus(): boolean {
   if (view.hint) {
     dot.style.background = "var(--warn)";
     const hint = el("p", "hint-line", view.hint);
-    const pick = el("a", undefined, " Choose…");
+    const pick = el("a", undefined, ` ${t("popup.choose")}`);
     pick.href = "#";
     pick.addEventListener("click", (ev) => {
       ev.preventDefault();
@@ -181,8 +196,8 @@ function renderStatus(): boolean {
   if (view.ok && missingModels.length && state?.status?.ok) box.append(modelsNotice());
   if (!view.ok) {
     const steps = el("ol");
-    for (const step of view.steps) steps.append(el("li", undefined, step));
-    const check = el("button", "primary", "Check again");
+    for (const step of view.steps) steps.append(stepItem(step));
+    const check = el("button", "primary", t("popup.checkAgain"));
     check.addEventListener("click", async () => {
       check.disabled = true;
       await send("backend/status", { fresh: true });
@@ -194,7 +209,7 @@ function renderStatus(): boolean {
   const pause = $<HTMLButtonElement>("pause");
   pause.hidden = !state?.status?.ok;
   pause.textContent = paused ? "▶" : "❚❚";
-  pause.title = paused ? "Resume the queue" : "Pause the queue (the running job finishes)";
+  pause.title = t(paused ? "popup.resume" : "popup.pause");
   pause.dataset.paused = paused ? "1" : "";
   // a problem collapses the less urgent sections, except where its fix is
   const collapse = !view.ok && !showCollapsed;
@@ -221,7 +236,7 @@ function jobRow(job: Job, kind: "running" | "queued" | "recent", index: number):
   const now = state!.snapshot!.now;
   let sub: HTMLElement;
   if (kind === "running") {
-    const stage = job.stage === "downloading" && job.detail ? `Downloading ${job.detail}` : STAGES[job.stage] ?? job.stage;
+    const stage = job.stage === "downloading" && job.detail ? t("badge.downloading", { detail: job.detail }) : stageName(job.stage);
     sub = el("div", "sub", `${stage} · ${minutes(now - (job.started ?? job.created ?? now))}`);
     meta.append(sub, Object.assign(el("div", "bar"), { innerHTML: "<span></span>" }));
   } else if (kind === "queued") {
@@ -229,9 +244,9 @@ function jobRow(job: Job, kind: "running" | "queued" | "recent", index: number):
     meta.append(sub);
   } else {
     const took = job.finished && job.started ? ` · ${minutes(job.finished - job.started)}` : "";
-    if (job.state === "done") sub = el("div", "sub ok", `✓ ${job.notes ?? 0} note${job.notes === 1 ? "" : "s"}${took}`);
-    else if (job.state === "failed") sub = el("div", "sub bad", `✕ ${job.error ?? "failed"}`);
-    else sub = el("div", "sub", job.state === "cancelled" ? "Removed" : job.state);
+    if (job.state === "done") sub = el("div", "sub ok", `${tp("badge.notes", job.notes ?? 0)}${took}`);
+    else if (job.state === "failed") sub = el("div", "sub bad", `✕ ${job.error ?? t("popup.failed")}`);
+    else sub = el("div", "sub", job.state === "cancelled" ? t("popup.removed") : job.state);
     sub.title = sub.textContent ?? "";
     meta.append(sub);
   }
@@ -247,13 +262,13 @@ function jobRow(job: Job, kind: "running" | "queued" | "recent", index: number):
     });
     row.append(b);
   };
-  if (kind === "running") button("✕", "Cancel", "cancel");
+  if (kind === "running") button("✕", t("menu.cancel"), "cancel");
   if (kind === "queued") {
-    if (index > 0) button("⤒", "Run next", "prioritize");
-    button("✕", "Remove from queue", "cancel");
+    if (index > 0) button("⤒", t("menu.prioritize"), "prioritize");
+    button("✕", t("menu.remove"), "cancel");
   }
   if (mine) {
-    row.title = "Go to the image";
+    row.title = t("popup.goToImage");
     row.addEventListener("click", async () => {
       const reply = await send("popup/job", { jobId: job.id, action: "reveal" });
       if (reply.ok) window.close();
@@ -275,7 +290,7 @@ function renderJobs(): void {
   if (s.running) list.append(jobRow(s.running, "running", 0));
   s.queued.forEach((job, i) => list.append(jobRow(job, "queued", i)));
   s.recent.slice(0, RECENT).forEach((job, i) => list.append(jobRow(job, "recent", i)));
-  const parts = [s.running ? "1 running" : "", s.queued.length ? `${s.queued.length} queued` : ""].filter(Boolean);
+  const parts = [s.running ? t("popup.running") : "", s.queued.length ? t("popup.queued", { n: s.queued.length }) : ""].filter(Boolean);
   $("activity-count").textContent = parts.join(" · ");
   $("no-jobs").hidden = list.childElementCount > 0;
 }
@@ -285,9 +300,7 @@ function renderRestricted(): void {
   box.hidden = !restrictedTab;
   if (!restrictedTab) return;
   const saved = tab && state?.restricted[tab.id];
-  box.querySelector("p")!.textContent = saved
-    ? "This page doesn't allow extensions, so notes can't show here. The translation was saved and appears wherever this image shows on a normal page."
-    : "Manga Notes can't run on this page: browser pages and the add-on store don't allow extensions. A tab that was open before Manga Notes was loaded needs a reload.";
+  box.querySelector("p")!.textContent = t(saved ? "popup.restrictedSaved" : "popup.restricted");
 }
 
 function renderDisplay(): void {
@@ -305,25 +318,25 @@ function renderDisplay(): void {
   const siteAuto = $<HTMLSelectElement>("site-auto");
   siteAuto.disabled = !tab?.host;
   siteAuto.value = (tab?.host && settings.autoShowSites[tab.host]) || "follow";
-  siteAuto.options[0].textContent = `Follow global (${settings.autoShow ? "on" : "off"})`;
+  siteAuto.options[0].textContent = t("popup.followState", { state: t(settings.autoShow ? "common.on" : "common.off") });
   const siteHover = $<HTMLSelectElement>("site-hover");
   siteHover.disabled = !tab?.host;
   siteHover.value = (tab?.host && settings.hoverButtonSites[tab.host]) || "follow";
-  siteHover.options[0].textContent = `Follow global (${settings.hoverButton ? "on" : "off"})`;
-  $("site-hint").textContent = tab?.host ?? "not a web page";
+  siteHover.options[0].textContent = t("popup.followState", { state: t(settings.hoverButton ? "common.on" : "common.off") });
+  $("site-hint").textContent = tab?.host ?? t("popup.notWebPage");
 }
 
 /** From / Into: per job (new jobs use them; the job panel can pick others for one image). */
 function renderLanguages(): void {
   const source = $<HTMLSelectElement>("source");
   source.replaceChildren(
-    new Option("Auto (the LLM tells)", AUTO),
+    new Option(t("lang.autoTells"), AUTO),
     ...languageOptions(settings.languages, settings.nextSource).map(([v, label]) => new Option(label, v)),
   );
   source.value = settings.nextSource || AUTO;
   const target = $<HTMLSelectElement>("target");
   target.replaceChildren(
-    new Option(`Backend default (${defaultTarget || "English"})`, ""),
+    new Option(t("lang.backendDefault", { language: defaultTarget || "English" }), ""),
     ...languageOptions(settings.languages, settings.nextTarget).map(([v, label]) => new Option(label, v)),
   );
   target.value = settings.nextTarget;
@@ -336,22 +349,22 @@ function renderChoices(error: string | null): void {
   preset.value = settings.nextPreset || presets[0]?.key || "";
   preset.disabled = !presets.length;
   const model = $<HTMLSelectElement>("model");
-  const fallback = presetModel() ?? (models[0] ? `first listed: ${models[0]}` : "server default");
-  model.replaceChildren(new Option(`Preset default (${fallback})`, ""), ...models.map((m) => new Option(m, m)));
-  if (settings.nextModel && !models.includes(settings.nextModel)) model.append(new Option(`${settings.nextModel} (not listed now)`, settings.nextModel));
+  const fallback = presetModel() ?? (models[0] ? t("popup.firstListed", { model: models[0] }) : t("popup.serverDefault"));
+  model.replaceChildren(new Option(t("choice.presetDefault", { value: fallback }), ""), ...models.map((m) => new Option(m, m)));
+  if (settings.nextModel && !models.includes(settings.nextModel)) model.append(new Option(t("choice.notListed", { value: settings.nextModel }), settings.nextModel));
   model.value = settings.nextModel;
   model.disabled = !models.length && !settings.nextModel;
   renderReaders();
   renderSiteChoices();
   const err = $("choices-error");
   err.hidden = !error;
-  err.textContent = error ? `Couldn't list models: ${error}` : "";
+  err.textContent = error ? t("popup.listError", { error }) : "";
 }
 
 /** A select of "Preset default (…)" plus choices; extra options (like "None") go after the default. */
 function fillSelect(id: string, presetValue: string, options: [string, string][], value: string): void {
   const select = $<HTMLSelectElement>(id);
-  select.replaceChildren(new Option(`Preset default (${presetValue})`, ""), ...options.map(([v, label]) => new Option(label, v)));
+  select.replaceChildren(new Option(t("choice.presetDefault", { value: presetValue === "none" ? t("choice.noneValue") : presetValue }), ""), ...options.map(([v, label]) => new Option(label, v)));
   select.value = options.some(([v]) => v === value) ? value : "";
   select.disabled = !options.length;
 }
@@ -363,10 +376,10 @@ function renderSiteChoices(): void {
   line.hidden = !own;
   if (!own || !tab?.host) return;
   const host = tab.host;
-  const name = presets.find((p) => p.key === (own.nextPreset || presets[0]?.key))?.name ?? "the default preset";
+  const name = presets.find((p) => p.key === (own.nextPreset || presets[0]?.key))?.name ?? t("popup.defaultPreset");
   const parts = [name, own.nextModel, own.nextDetector, own.nextOcrA, own.nextOcrB].filter(Boolean);
-  line.replaceChildren(`${host} uses its own remembered choices (${parts.join(" · ")}) instead of these. `);
-  const forget = el("a", undefined, "Forget");
+  line.replaceChildren(`${t("popup.siteChoices", { host, choices: parts.join(" · ") })} `);
+  const forget = el("a", undefined, t("popup.forget"));
   forget.href = "#";
   forget.addEventListener("click", (ev) => {
     ev.preventDefault();
@@ -382,11 +395,12 @@ function renderReaders(): void {
   const preset = presets.find((p) => p.key === (settings.nextPreset || presets[0]?.key));
   const ocr = slots.ocr.map((name) => [name, modelLabel(name)] as [string, string]);
   const presetC = preset && preset.ocr_c && preset.ocr_c_mode !== "off" ? preset.ocr_c : "none";
+  const C_MODES = cModes();
   fillSelect("detector", preset?.detector ?? "?", slots.detectors.map((n) => [n, modelLabel(n)]), settings.nextDetector);
   fillSelect("ocr-a", preset?.ocr_a ?? "?", ocr, settings.nextOcrA);
-  fillSelect("ocr-b", preset?.ocr_b ?? "none", [["none", "None"], ...ocr], settings.nextOcrB);
-  fillSelect("ocr-c", presetC, [["none", "None"], ...ocr], settings.nextOcrC);
-  fillSelect("ocr-c-mode", C_MODES[preset?.ocr_c_mode ?? ""] ?? "off", Object.entries(C_MODES), settings.nextOcrCMode);
+  fillSelect("ocr-b", preset?.ocr_b ?? "none", [["none", t("choice.none")], ...ocr], settings.nextOcrB);
+  fillSelect("ocr-c", presetC, [["none", t("choice.none")], ...ocr], settings.nextOcrC);
+  fillSelect("ocr-c-mode", C_MODES[preset?.ocr_c_mode ?? ""] ?? t("cmode.off"), Object.entries(C_MODES), settings.nextOcrCMode);
   $<HTMLSelectElement>("ocr-c-mode").disabled = settings.nextOcrC === "none" || (!settings.nextOcrC && presetC === "none");
 
   // what new jobs will actually use
@@ -396,7 +410,7 @@ function renderReaders(): void {
   const c = settings.nextOcrC === "none" ? null : settings.nextOcrC || (presetC === "none" ? null : presetC);
   const changed = settings.nextDetector || settings.nextOcrA || settings.nextOcrB || settings.nextOcrC || settings.nextOcrCMode;
   $("readers-summary").textContent = preset
-    ? `${det} · ${[a, b].filter(Boolean).join(" + ")}${c ? ` · C ${c}` : ""}${changed ? " (changed)" : ""}`
+    ? `${det} · ${[a, b].filter(Boolean).join(" + ")}${c ? ` · C ${c}` : ""}${changed ? t("popup.changed") : ""}`
     : "";
 }
 
@@ -451,7 +465,7 @@ $("canvas-test").addEventListener("click", async () => {
     return;
   }
   button.disabled = false;
-  button.textContent = "Can't run here (point at me)";
+  button.textContent = t("popup.cantRunHere");
   button.title = reply.message;
 });
 $("pause").addEventListener("click", () => {
@@ -523,6 +537,8 @@ $("settings").addEventListener("click", (e) => {
 
 browser.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "local") return;
+  // another language's texts (the background stores them when the setting changes)
+  if (textKeys("popup").some((k) => k in changes)) syncTexts("popup", await browser.storage.local.get(textKeys("popup")));
   settings = await getSettings();
   render();
   renderChoices($("choices-error").hidden ? null : $("choices-error").textContent);
@@ -541,7 +557,9 @@ browser.storage.onChanged.addListener(async (changes, area) => {
     if (ready) render();
   });
   const choicesReply = send("choices/get", {});
-  settings = await getSettings();
+  const [loaded, texts] = await getSettingsWith(textKeys("popup"));
+  settings = loaded;
+  syncTexts("popup", texts); // the kept copy was stale (or missing): the page's texts again
   const [active] = await browser.tabs.query({ active: true, currentWindow: true });
   if (active?.id != null) {
     let host: string | null = null;

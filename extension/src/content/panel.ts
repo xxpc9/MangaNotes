@@ -2,7 +2,8 @@
 // options…") next to its image, and the confirmation for "Translate all images on this page". Esc, Cancel or a
 // click outside closes them; they take the pointer only on themselves.
 import type { ModelChoices, PresetInfo } from "../shared/api";
-import { C_MODES, modelLabel } from "../shared/labels";
+import { t, tp } from "../i18n/index.ts";
+import { cModes, modelLabel } from "../shared/labels";
 import { AUTO, languageOptions, type Language, type LanguagePick } from "../shared/languages";
 import type { Choices } from "../shared/overrides";
 import type { Rect } from "./mapping";
@@ -101,13 +102,13 @@ export function openChipMenu(root: HTMLElement, host: HTMLElement, anchor: DOMRe
 export function confirmTranslateAll(root: HTMLElement, host: HTMLElement, count: number, choicesText: string, onConfirm: () => void): void {
   const d = new Dialog(root, host, "confirm");
   d.box.append(
-    el("div", "title", `Translate ${count} image${count === 1 ? "" : "s"} on this page?`),
-    el("p", undefined, `They're queued in page order${choicesText ? ` with ${choicesText}` : ""}. Images that already have notes, and small ones, are skipped.`),
+    el("div", "title", tp("all.title", count)),
+    el("p", undefined, choicesText ? t("all.bodyWith", { choices: choicesText }) : t("all.body")),
   );
   const actions = el("div", "actions");
-  const cancel = el("button", undefined, "Cancel");
+  const cancel = el("button", undefined, t("panel.cancel"));
   cancel.addEventListener("click", () => d.close());
-  const ok = el("button", "primary", `Translate ${count} image${count === 1 ? "" : "s"}`);
+  const ok = el("button", "primary", tp("all.go", count));
   ok.addEventListener("click", () => {
     d.close();
     onConfirm();
@@ -148,7 +149,7 @@ export function openJobPanel(root: HTMLElement, host: HTMLElement, o: PanelOptio
     const thumb = el("img", "thumb");
     thumb.src = src;
     thumb.alt = "";
-    let name = "image";
+    let name = t("panel.image");
     try {
       name = decodeURIComponent(new URL(src).pathname.split("/").pop() || "") || name;
     } catch {
@@ -158,7 +159,7 @@ export function openJobPanel(root: HTMLElement, host: HTMLElement, o: PanelOptio
     head.append(thumb, meta);
   } else {
     // a canvas page: no address and no thumbnail (its picture is only read when the job starts)
-    meta.append(el("div", "name", "Canvas page"), el("div", "sub", [o.site, `${img.width} × ${img.height}`].filter(Boolean).join(" · ")));
+    meta.append(el("div", "name", t("panel.canvasPage")), el("div", "sub", [o.site, `${img.width} × ${img.height}`].filter(Boolean).join(" · ")));
     head.append(meta);
   }
 
@@ -173,23 +174,24 @@ export function openJobPanel(root: HTMLElement, host: HTMLElement, o: PanelOptio
   const preset = o.presets.find((p) => p.key === (o.initial.nextPreset || o.presets[0]?.key));
   const presetC = preset && preset.ocr_c && preset.ocr_c_mode !== "off" ? preset.ocr_c : "none";
   const ocr = o.slots.ocr.map((n) => [n, modelLabel(n)] as [string, string]);
-  const def = (v: string | null | undefined) => [["", `Preset default (${v ?? "none"})`]] as [string, string][];
+  const def = (v: string | null | undefined) => [["", t("choice.presetDefault", { value: v == null || v === "none" ? t("choice.noneValue") : v })]] as [string, string][];
+  const C_MODES = cModes();
   const { source, target } = o.initialLanguages;
-  const sSource = select("From", [[AUTO, "Auto (the LLM tells)"], ...languageOptions(o.languages, source)], source || AUTO);
-  const sTarget = select("Into", [["", `Backend default (${o.defaultTarget || "English"})`], ...languageOptions(o.languages, target)], target);
-  const sPreset =select("Preset", o.presets.map((p) => [p.key, p.name] as [string, string]), o.initial.nextPreset || o.presets[0]?.key || "");
-  const sModel = select("Model", [...def(preset?.llm_model ?? o.models[0]), ...o.models.map((m) => [m, m] as [string, string])], o.initial.nextModel);
-  const sDetector = select("Detector", [...def(preset?.detector), ...o.slots.detectors.map((n) => [n, modelLabel(n)] as [string, string])], o.initial.nextDetector);
-  const sA = select("OCR A", [...def(preset?.ocr_a), ...ocr], o.initial.nextOcrA);
-  const sB = select("OCR B", [...def(preset?.ocr_b), ["none", "None"], ...ocr], o.initial.nextOcrB);
-  const sC = select("OCR C", [...def(presetC), ["none", "None"], ...ocr], o.initial.nextOcrC);
-  const sMode = select("C reads", [...def(C_MODES[preset?.ocr_c_mode ?? ""] ?? "off"), ...Object.entries(C_MODES)], o.initial.nextOcrCMode);
+  const sSource = select(t("panel.from"), [[AUTO, t("lang.autoTells")], ...languageOptions(o.languages, source)], source || AUTO);
+  const sTarget = select(t("panel.into"), [["", t("lang.backendDefault", { language: o.defaultTarget || "English" })], ...languageOptions(o.languages, target)], target);
+  const sPreset =select(t("panel.preset"), o.presets.map((p) => [p.key, p.name] as [string, string]), o.initial.nextPreset || o.presets[0]?.key || "");
+  const sModel = select(t("panel.model"), [...def(preset?.llm_model ?? o.models[0]), ...o.models.map((m) => [m, m] as [string, string])], o.initial.nextModel);
+  const sDetector = select(t("panel.detector"), [...def(preset?.detector), ...o.slots.detectors.map((n) => [n, modelLabel(n)] as [string, string])], o.initial.nextDetector);
+  const sA = select(t("panel.ocrA"), [...def(preset?.ocr_a), ...ocr], o.initial.nextOcrA);
+  const sB = select(t("panel.ocrB"), [...def(preset?.ocr_b), ["none", t("choice.none")], ...ocr], o.initial.nextOcrB);
+  const sC = select(t("panel.ocrC"), [...def(presetC), ["none", t("choice.none")], ...ocr], o.initial.nextOcrC);
+  const sMode = select(t("panel.cReads"), [...def(C_MODES[preset?.ocr_c_mode ?? ""] ?? t("cmode.off")), ...Object.entries(C_MODES)], o.initial.nextOcrCMode);
 
   const remember = el("input");
   remember.type = "checkbox";
   remember.checked = o.remembered;
   const rememberLabel = el("label", "remember");
-  rememberLabel.append(remember, ` Remember for ${o.site || "this site"} (not the languages)`);
+  rememberLabel.append(remember, ` ${t("panel.remember", { site: o.site || t("panel.thisSite") })}`);
   if (!o.site) remember.disabled = true;
 
   const choices = (): Choices => ({
@@ -202,11 +204,11 @@ export function openJobPanel(root: HTMLElement, host: HTMLElement, o: PanelOptio
     d.close();
     o.onSubmit(choices(), { source: sSource.value, target: sTarget.value }, remember.checked, priority);
   };
-  const next = el("button", undefined, "Run next");
+  const next = el("button", undefined, t("panel.runNext"));
   next.addEventListener("click", () => submit(true));
-  const add = el("button", "primary", o.rerun ? "Re-run" : "Add to queue");
+  const add = el("button", "primary", t(o.rerun ? "panel.rerun" : "panel.add"));
   add.addEventListener("click", () => submit(false));
-  const cancel = el("button", undefined, "Cancel");
+  const cancel = el("button", undefined, t("panel.cancel"));
   cancel.addEventListener("click", () => d.close());
   actions.append(cancel, next, add);
 

@@ -1,14 +1,7 @@
 // Per-image badge: queue position, stage, a done tick that fades, or an error with Retry.
+import { t, tp } from "../i18n/index.ts";
+import { progressText } from "../shared/chip";
 import type { BadgeState } from "../shared/messages";
-
-const STAGES: Record<string, string> = {
-  queued: "Queued",
-  decoding: "Preparing",
-  downloading: "Loading models",
-  detecting: "Detecting",
-  ocr: "OCR",
-  translating: "Translating",
-};
 
 /** A short message in the badge's place with one action, e.g. "Note deleted · Undo". */
 export function renderToast(text: string, label: string, onClick: () => void): HTMLDivElement {
@@ -31,28 +24,26 @@ export function renderBadge(state: BadgeState, onRetry: () => void): HTMLDivElem
   badge.className = "badge";
   switch (state.kind) {
     case "fetching":
-      badge.textContent = "Fetching image…";
+      badge.textContent = t("badge.fetching");
       break;
     case "waiting":
       badge.classList.add("waiting");
-      badge.textContent = "Waiting for backend…";
+      badge.textContent = t("badge.waiting");
       break;
     case "queued":
-      badge.textContent = state.position ? `#${state.position} in queue` : "Queued";
-      break;
     case "running":
       // first use of a model: "Downloading Hayai · 45%"
-      badge.textContent = state.stage === "downloading" && state.detail ? `Downloading ${state.detail}` : `${STAGES[state.stage] ?? state.stage}…`;
+      badge.textContent = progressText(state);
       break;
     case "done":
       badge.classList.add("done");
-      badge.textContent = state.notes === 1 ? "✓ 1 note" : `✓ ${state.notes} notes`;
+      badge.textContent = tp("badge.notes", state.notes);
       break;
     case "failed": {
       badge.classList.add("failed");
       badge.append(`✕ ${state.message}`);
       const retry = document.createElement("button");
-      retry.textContent = "Retry";
+      retry.textContent = t("badge.retry");
       retry.addEventListener("click", (e) => {
         e.stopPropagation();
         onRetry();

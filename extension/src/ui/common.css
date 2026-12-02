@@ -56,7 +56,8 @@ input[type="text"], input[type="password"] {
   font: inherit;
 }
 .row { display: flex; gap: 8px; align-items: center; }
-.row input { flex: 1; }
+/* text boxes fill the row; checkboxes and radio buttons keep their own size (with their label right beside them) */
+.row input:not([type="checkbox"], [type="radio"]) { flex: 1; }
 button {
   padding: 7px 14px;
   border: 1px solid var(--line);

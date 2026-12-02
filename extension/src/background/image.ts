@@ -1,6 +1,7 @@
 // Image bytes: fetched with the site's cookies and the page as Referer, set by a
 // declarativeNetRequest rule that exists only for this one request. No other workarounds.
 import browser from "webextension-polyfill";
+import { t } from "../i18n/index.ts";
 
 const TIMEOUT_MS = 60000;
 
@@ -58,7 +59,7 @@ function refererRule(id: number, url: string, referer: string) {
 
 export async function fetchImage(url: string, pageUrl: string): Promise<Blob> {
   if (url.startsWith("data:")) return (await fetch(url)).blob();
-  if (!/^https?:/i.test(url)) throw new FetchError(`Can't fetch ${url.split(":")[0]}: URLs from the background`);
+  if (!/^https?:/i.test(url)) throw new FetchError(t("fetch.scheme", { scheme: url.split(":")[0] }));
 
   const id = 1 + Math.floor(Math.random() * 1_000_000_000);
   const rule = refererRule(id, url, pageUrl);
@@ -69,11 +70,11 @@ export async function fetchImage(url: string, pageUrl: string): Promise<Blob> {
     try {
       response = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(TIMEOUT_MS) });
     } catch (e) {
-      throw new FetchError(`Couldn't download the image (${(e as Error).message}).`);
+      throw new FetchError(t("fetch.download", { error: (e as Error).message }));
     }
-    if (!response.ok) throw new FetchError(`The site refused the image download (HTTP ${response.status}).`);
+    if (!response.ok) throw new FetchError(t("fetch.refused", { status: response.status }));
     const blob = await response.blob();
-    if (!blob.size) throw new FetchError("The site returned an empty image.");
+    if (!blob.size) throw new FetchError(t("fetch.empty"));
     return blob;
   } finally {
     if (rule) await dnr.updateSessionRules({ removeRuleIds: [id] });

@@ -1,4 +1,5 @@
 // The only code that holds the token and calls the backend.
+import { t } from "../i18n/index.ts";
 import type { Status } from "../shared/api";
 import type { Problem, StatusReply } from "../shared/messages";
 import { getSettings, normalizeUrl } from "../shared/settings";
@@ -17,7 +18,7 @@ export class BackendError extends Error {
 
 export async function call<T>(path: string, init: RequestInit = {}, target?: { url: string; token: string }): Promise<T> {
   const { backendUrl, token } = target ? { backendUrl: target.url, token: target.token } : await getSettings();
-  if (!token) throw new BackendError("no-token", "No token set. Paste it from backend/data/token.txt in the options page.");
+  if (!token) throw new BackendError("no-token", t("backend.noToken"));
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
   let response: Response;
@@ -28,14 +29,14 @@ export async function call<T>(path: string, init: RequestInit = {}, target?: { u
       signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (e) {
-    throw new BackendError("offline", `Backend not reachable at ${backendUrl} (${(e as Error).message}). Is the backend running (start_backend.bat, or start_backend.sh on Linux)?`);
+    throw new BackendError("offline", t("backend.offline", { url: backendUrl, error: (e as Error).message }));
   }
-  if (response.status === 401) throw new BackendError("unauthorized", "The backend rejected the token. Paste it again from backend/data/token.txt.");
+  if (response.status === 401) throw new BackendError("unauthorized", t("backend.unauthorized"));
   if (!response.ok) {
     const detail = await response.json().then((b) => b.detail, () => response.statusText);
     // {code, message}: a refusal the user can act on, shown as its message alone
     if (detail && typeof detail === "object" && typeof detail.message === "string") throw new BackendError("error", detail.message, detail.code);
-    throw new BackendError("error", `Backend error ${response.status}: ${typeof detail === "string" ? detail : JSON.stringify(detail)}`);
+    throw new BackendError("error", t("backend.error", { status: response.status, detail: typeof detail === "string" ? detail : JSON.stringify(detail) }));
   }
   return response.json() as Promise<T>;
 }

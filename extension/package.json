@@ -1,6 +1,6 @@
 {
   "name": "manga-notes-extension",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "description": "Manga Notes browser extension (Firefox and Chrome, Manifest V3)",
   "license": "GPL-3.0-only",

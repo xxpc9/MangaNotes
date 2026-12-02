@@ -3,17 +3,18 @@
 // Settings apply live: the On/Off switch starts or removes everything without a reload, and the display settings
 // (notes mode, original text, note size) restyle the layer at once.
 import browser from "webextension-polyfill";
+import { t as tr, TEXTS_PAGE, useStoredTexts } from "../i18n/index.ts";
 import type { Result } from "../shared/api";
 import {
   send, type BadgeState, type ContentMessage, type ContentMessageMap, type MenuAction, type MenuInfo, type MenuState,
 } from "../shared/messages";
 import { chipView } from "../shared/chip";
-import { IMAGE_ONLY, ITEM_TITLES, ITEMS, menuItems } from "../shared/menu-items";
+import { IMAGE_ONLY, itemTitle, ITEMS, menuItems } from "../shared/menu-items";
 import type { LanguagePick } from "../shared/languages";
 import { choicesFor, eligibleForAll, type Choices } from "../shared/overrides";
 import { samePage } from "../shared/canvas-math";
 import {
-  autoShowFor, getSettings, hoverButtonFor, isDark, NOTE_SCALE, noteOpacity, onSettingsChanged, saveSettings, type NotesMode, type Settings,
+  autoShowFor, getSettingsWith, hoverButtonFor, isDark, NOTE_SCALE, noteOpacity, onSettingsChanged, saveSettings, type NotesMode, type Settings,
 } from "../shared/settings";
 import { AutoShow } from "./autoshow";
 import {
@@ -91,7 +92,7 @@ const noteActions: NoteActions = {
       return;
     }
     updateResult(e, reply.result);
-    const toast = renderToast("Note deleted", "Undo", async () => {
+    const toast = renderToast(tr("toast.noteDeleted"), tr("toast.undo"), async () => {
       tracker?.setBadge(e, null);
       const undo = await send("note/edit", { blockId: block.id, deleted: false });
       if (undo.ok) updateResult(e, undo.result);
@@ -349,11 +350,19 @@ document.addEventListener(RELOADED, () => {
 }, { once: true });
 trackPointerForProbe(pageListeners.signal); // diagnostics: where the Canvas test's countdown should look
 
-getSettings().then((s) => {
+// the settings and the chosen language's page texts in one read (English, the built-in one, stores none)
+getSettingsWith([TEXTS_PAGE]).then(([s, extra]) => {
   if (retired) return;
   settings = s;
+  useStoredTexts(extra[TEXTS_PAGE]); // before anything is drawn: chips, menus and note buttons in the chosen language
   setDiagnostics(s.diagnostics);
   if (s.enabled) start();
+});
+
+// Another interface language (the background stores its texts): what's drawn from now on uses it; a refresh redraws
+// everything in it.
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && TEXTS_PAGE in changes && !retired) useStoredTexts(changes[TEXTS_PAGE].newValue);
 });
 
 // "Follow the system": the system switching between light and dark restyles the notes too
@@ -569,8 +578,8 @@ const hover = new HoverButton({
     const items = menuItems(menuState(e.el), true, false, imagesForAll().length + canvasCount());
     return [
       ...ITEMS.filter((id) => items[id].visible && (IMAGE_ONLY.includes(id) || id === "translate-all"))
-        .map((id) => ({ id, title: items[id].title ?? ITEM_TITLES[id] })),
-      { id: HIDE_HOVER, title: "Turn off the hover button (on again in settings)" },
+        .map((id) => ({ id, title: items[id].title ?? itemTitle(id) })),
+      { id: HIDE_HOVER, title: tr("chip.turnOff") },
     ];
   },
   pick: (e, id) => {
@@ -696,7 +705,7 @@ async function translate(e: Entry, force = false, choices?: Choices, priority = 
     });
     if (!reply.ok) setBadge(e, { kind: "failed", message: reply.message });
   } catch (err) {
-    setBadge(e, { kind: "failed", message: `Couldn't reach the extension (${(err as Error).message}).` });
+    setBadge(e, { kind: "failed", message: tr("error.reachExtension", { error: (err as Error).message }) });
   }
 }
 
@@ -740,7 +749,7 @@ async function translateCanvas(
       setBadge(e, { kind: "failed", message: reply.message });
     }
   } catch (err) {
-    setBadge(e, { kind: "failed", message: `Couldn't read the canvas (${(err as Error).message}).` });
+    setBadge(e, { kind: "failed", message: tr("canvas.readFailed", { error: (err as Error).message }) });
   }
 }
 
@@ -777,7 +786,7 @@ async function translateAll(): Promise<void> {
   if (!all.length || !settings) return;
   const { tracker: t } = ensure();
   const own = site() && settings.siteChoices[site()];
-  confirmTranslateAll(layer!.root, layer!.host, all.length, own ? "this site's remembered choices" : "the popup's Next jobs choices", async () => {
+  confirmTranslateAll(layer!.root, layer!.host, all.length, tr(own ? "all.siteChoices" : "all.popupChoices"), async () => {
     for (const img of all) if (img.isConnected) await translate(t.track(img));
   });
 }
@@ -946,7 +955,7 @@ async function startSnip(): Promise<void> {
       snipCrops.set(e.key, crop);
       jobUrls.set(e.key, srcUrl);
       const snipped = clampedSelection(selection, c.visible);
-      cards!.open(e.key, snipped, "Fetching image…", imageAnchor(c.img, snipped)); // outline follows the image
+      cards!.open(e.key, snipped, tr("badge.fetching"), imageAnchor(c.img, snipped)); // outline follows the image
       setBadge(e, { kind: "fetching" });
       const bytes = srcUrl.startsWith("blob:") ? await blobBytes(c.img, srcUrl) : undefined;
       const reply = await send("snip/image", { key: e.key, srcUrl, pageUrl: location.href, pageTitle: document.title, crop, bytes });
@@ -967,7 +976,7 @@ async function startSnip(): Promise<void> {
     } finally {
       layer?.host.style.removeProperty("visibility");
     }
-    cards?.open(key, selection, reply.ok ? "Queued" : reply.message, found);
+    cards?.open(key, selection, reply.ok ? tr("stage.queued") : reply.message, found);
     if (!reply.ok) cards?.status(key, { kind: "failed", message: reply.message });
   } catch (err) {
     console.warn("Manga Notes: snip failed", err);

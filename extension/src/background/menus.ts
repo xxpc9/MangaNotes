@@ -3,7 +3,8 @@
 // extension is off, only "Turn Manga Notes on". Firefox asks the page when the menu opens; Chrome has no such
 // event, so the page reports the image on the right-button press, just before the menu opens.
 import browser from "webextension-polyfill";
-import { canvasTwins, IMAGE_ONLY, ITEM_TITLES as TITLES, ITEMS, menuItems, type ItemId } from "../shared/menu-items";
+import { t } from "../i18n/index.ts";
+import { canvasTwins, IMAGE_ONLY, itemTitle, ITEMS, menuItems, type ItemId } from "../shared/menu-items";
 import { sendToTab, type MenuAction, type MenuInfo, type Reply } from "../shared/messages";
 import { getSettings, saveSettings } from "../shared/settings";
 import { call } from "./backend";
@@ -29,11 +30,11 @@ export async function createMenus(): Promise<void> {
   menus.create({ id: ROOT, title: "Manga Notes", contexts: ANYWHERE });
   for (const item of ITEMS) {
     const contexts = IMAGE_ONLY.includes(item) ? ["image" as const] : ANYWHERE;
-    menus.create({ id: id(item), parentId: ROOT, title: TITLES[item], contexts, enabled: item !== "offline" });
-    if (IMAGE_ONLY.includes(item)) menus.create({ id: twinId(item), parentId: ROOT, title: TITLES[item], contexts: CANVAS_CONTEXTS, visible: false });
+    menus.create({ id: id(item), parentId: ROOT, title: itemTitle(item), contexts, enabled: item !== "offline" });
+    if (IMAGE_ONLY.includes(item)) menus.create({ id: twinId(item), parentId: ROOT, title: itemTitle(item), contexts: CANVAS_CONTEXTS, visible: false });
   }
   // diagnostics: a canvas right-click is a "page" click, or a link or image when a site layer covers it
-  menus.create({ id: PROBE, parentId: ROOT, title: "Canvas test (diagnostics)", contexts: ["page", "frame", "link", "image"], visible: false });
+  menus.create({ id: PROBE, parentId: ROOT, title: t("menu.probe"), contexts: ["page", "frame", "link", "image"], visible: false });
   await applyMenuState({ state: { kind: "new" }, allCount: 0 });
 }
 
@@ -44,9 +45,9 @@ export async function applyMenuState(info: MenuInfo | null): Promise<void> {
   const { image: items, twins } = canvasTwins(menuItems(info?.state ?? null, enabled, isOffline(status), info?.allCount ?? 0), !!info?.canvas);
   await Promise.all([
     ...ITEMS.map((item) =>
-      menus.update(id(item), { visible: items[item].visible, title: items[item].title ?? TITLES[item] }).catch(() => undefined)),
+      menus.update(id(item), { visible: items[item].visible, title: items[item].title ?? itemTitle(item) }).catch(() => undefined)),
     ...IMAGE_ONLY.map((item) =>
-      menus.update(twinId(item), { visible: twins[item].visible, title: twins[item].title ?? TITLES[item] }).catch(() => undefined)),
+      menus.update(twinId(item), { visible: twins[item].visible, title: twins[item].title ?? itemTitle(item) }).catch(() => undefined)),
   ]);
 }
 
@@ -105,7 +106,7 @@ async function onClicked(info: browser.Menus.OnClickData, tab: browser.Tabs.Tab 
 /** Run next / Remove for the job behind an image's key. */
 export async function jobAction(key: string, action: "prioritize" | "cancel"): Promise<Reply> {
   const jobId = await jobForKey(key);
-  if (!jobId) return { ok: false, message: "No job for this image." };
+  if (!jobId) return { ok: false, message: t("job.none") };
   try {
     await call(`/jobs/${jobId}/${action}`, { method: "POST" });
     return { ok: true };

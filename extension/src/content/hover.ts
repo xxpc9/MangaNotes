@@ -6,6 +6,7 @@
 import type { ChipAction, ChipView } from "../shared/chip";
 import { canvasAtPoint } from "./canvas";
 import { openChipMenu } from "./panel";
+import { t } from "../i18n/index.ts";
 import type { Entry, Picture, Tracker } from "./tracker";
 
 export interface HoverDeps {
@@ -114,7 +115,7 @@ export class HoverButton {
       const more = document.createElement("button");
       more.className = "more";
       more.textContent = "⋯";
-      more.title = "More actions";
+      more.title = t("chip.more");
       more.addEventListener("click", (ev) => {
         ev.stopPropagation();
         const { root, host } = this.deps.ensure();
