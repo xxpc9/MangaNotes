@@ -68,6 +68,8 @@ Manga Notes has three parts, all on your computer:
 - Models are downloaded from Hugging Face only when you press Download (or turn on "Download models without asking").
   Each model is pinned to an exact version, and its files are checked against SHA-256 hashes.
 
+The [privacy policy](PRIVACY.md) has the details: what's stored where, and when data leaves your computer.
+
 ## Requirements
 
 - **Windows 10 or 11, Linux (x86-64 or ARM64) or macOS on Apple silicon.**
