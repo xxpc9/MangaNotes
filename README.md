@@ -73,9 +73,10 @@ The [privacy policy](PRIVACY.md) has the details: what's stored where, and when 
 ## Requirements
 
 - **Windows 10 or 11, Linux (x86-64 or ARM64) or macOS on Apple silicon.**
-- **A GPU is optional.** NVIDIA (CUDA), AMD (ROCm) and Apple silicon (MPS) GPUs are used when present; otherwise
-  everything runs on the CPU (use the Light preset there). GPUs older than PyTorch supports (before RTX 20 / GTX 16)
-  run on the CPU.
+- **A GPU is optional.** Manga Notes uses NVIDIA GPUs (CUDA) on Windows and Linux, AMD GPUs (ROCm) on Linux and
+  Apple silicon GPUs (MPS) on macOS; otherwise everything runs on the CPU (use the Light preset there). On Windows,
+  AMD and Intel GPUs aren't used yet, so Manga Notes runs on the CPU. GPUs older than PyTorch supports (before RTX 20 /
+  GTX 16) run on the CPU too.
 - **Disk space**: about 4 GB for Python and its packages (PyTorch with GPU support), plus the models you download
   (from under 100 MB to about 4 GB each; the Quality preset needs about 7 GB of models).
 - **An LLM server** with the OpenAI-compatible API, running a model that can translate your languages.
